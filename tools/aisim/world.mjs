@@ -84,6 +84,17 @@ export class SimWorld extends Rules {
     this.stat = { alienMs: 0, alienTurns: 0, alienActs: 0 };
     if (!opts.noSpawn) this.spawnUnits();
     this.ai = new AlienAI(this, { level: opts.ai?.level, omniscient: !!opts.ai?.omniscient, params: opts.ai?.params });
+    // Rechenzeit der KI als CPU-Zeit (unabhängig von der Auslastung des Rechners): Summe und Maximum je Alien-Aktivierung
+    if (opts.cpuTime) {
+      const ai = this.ai, next = ai.next.bind(ai), per = new Map();
+      this.cpu = { us: 0, maxUs: 0 };
+      ai.next = (a) => {
+        const c0 = process.cpuUsage(); const r = next(a); const c = process.cpuUsage(c0), us = c.user + c.system;
+        this.cpu.us += us;
+        const k = this.turn * 1000 + a.id, v = (per.get(k) || 0) + us; per.set(k, v); if (v > this.cpu.maxUs) this.cpu.maxUs = v;
+        return r;
+      };
+    }
   }
 
   // ---- Darstellung: leer ----

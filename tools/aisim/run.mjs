@@ -38,7 +38,7 @@ export function battle(mission, ai, seed, extra = {}) {
   const M = MISSIONS[mission];
   setSeed(seed);
   const squad = makeSquad(M);
-  const w = new SimWorld({ site: { ...M.site }, biome: M.biome, night: M.night, month: M.month, squad, tech: M.tech, ai: { ...aiOpts(ai), ...extra } });
+  const w = new SimWorld({ site: { ...M.site }, biome: M.biome, night: M.night, month: M.month, squad, tech: M.tech, cpuTime: !!extra.cpuTime, ai: { ...aiOpts(ai), params: extra.params } });
   const bot = new Bot(w);
   const nA = w.units.filter((u) => u.team === 'alien').length, nS = w.units.filter((u) => u.team === 'player').length;
   w.updateVisibility(true);
@@ -46,7 +46,7 @@ export function battle(mission, ai, seed, extra = {}) {
   const aliveS = w.units.filter((u) => u.team === 'player' && u.alive).length, aliveA = w.units.filter((u) => u.team === 'alien' && u.alive).length;
   const st = w.ai.stats;
   return { won: w.ended && w.won ? 1 : 0, lost: w.ended && !w.won ? 1 : 0, timeout: w.ended ? 0 : 1, turns: w.turn, nA, nS, deadS: nS - aliveS, deadA: nA - aliveA,
-    civK: w.result.civKilled || 0, ms: st.ms, units: st.units || 0, maxMs: st.maxMs, alienTurns: w.stat.alienTurns };
+    civK: w.result.civKilled || 0, ms: st.ms, units: st.units || 0, maxMs: st.maxMs, alienTurns: w.stat.alienTurns, cpuMs: w.cpu ? w.cpu.us / 1000 : 0, cpuMax: w.cpu ? w.cpu.maxUs / 1000 : 0 };
 }
 
 const ARGS = process.argv.slice(2);
