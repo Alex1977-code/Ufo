@@ -4,3 +4,4 @@ node_modules/
 orchestrator/
 desktop/app/
 desktop/dist/
+.claude/
