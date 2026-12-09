@@ -132,7 +132,10 @@
     s.type = 'module';
     s.src = gpu ? (opts.gpuEntry || opts.entry) : opts.entry;
     if (gpu) s.onerror = function () { api.fail('WebGPU-Module konnten nicht geladen werden'); };
-    doc.head.appendChild(s);
+    // Wie ein statisches <script type="module">: erst ausführen, wenn das Dokument fertig eingelesen ist
+    // (ein dynamisch eingefügtes Modulskript wartet sonst nicht auf das Ende des Parsens).
+    if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', function () { doc.head.appendChild(s); }, { once: true });
+    else doc.head.appendChild(s);
   }
 
   function boot(opts) {

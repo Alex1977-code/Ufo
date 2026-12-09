@@ -70,6 +70,26 @@ export function patchSamplers(renderer) {
   tu.createSampler = (texture) => { device.__aegisCurrent = texture; try { return createSampler(texture); } finally { device.__aegisCurrent = current; } };
 }
 
+// three r170 führt übersetzte Knotengraphen und Pipelines in Caches, deren Schlüssel den MRT-Zustand des laufenden
+// Durchgangs nicht enthalten. Wird dieselbe Szene einmal mit MRT (AO/SSR: Farbe + Normale …) und einmal ohne
+// gezeichnet – etwa wenn der Nutzer die Umgebungsverdeckung während eines Einsatzes umschaltet –, landet eine
+// Pipeline mit der falschen Zahl von Farbzielen im Durchgang („Attachment state … not compatible“, Bild wird
+// verworfen). Der MRT-Aufbau geht deshalb in den Knoten-Schlüssel ein; daraus folgen getrennte Shader und Pipelines.
+function patchMrtCacheKey(renderer) {
+  const nodes = renderer._nodes;
+  if (!nodes || nodes.__aegisMrt) return;
+  nodes.__aegisMrt = true;
+  const getCacheKey = nodes.getCacheKey.bind(nodes);
+  nodes.getCacheKey = (scene, lightsNode) => {
+    const key = getCacheKey(scene, lightsNode);
+    const mrt = renderer.getMRT();
+    if (!mrt) return key;
+    let h = 7;
+    for (const name of Object.keys(mrt.outputNodes || {})) for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 1000003;
+    return key + h + 1;
+  };
+}
+
 // Schattenfilter zur Laufzeit wechseln (Einstellung „Schattenqualität“): three r170 merkt sich je Licht den einmal
 // gebauten Schattenknoten samt Filter. Für den Wechsel werden die gemerkten Knoten der Szene verworfen; die
 // Materialien übersetzt Engine.refreshMaterials() danach neu. Lichter mit eigenem Schattenknoten (CSM) bleiben
@@ -96,15 +116,18 @@ export async function initGpu() {
   const device = renderer.backend.device;
   patchDepthSamplers(device);
   patchSamplers(renderer);
+  patchMrtCacheKey(renderer);
   const gpu = {
     api: 'webgpu', renderer, device, Pipeline: GpuPipeline, materials, env: envGpu, bakeGLSL, bakeToTexture, patchSamplers, resetShadowNodes,
-    errors: [], // unbehandelte WebGPU-Validierungsfehler (für Tests/Diagnose)
+    errors: [], errorCount: 0, // unbehandelte WebGPU-Validierungsfehler (für Tests/Diagnose)
     lost: false,
   };
   device.addEventListener?.('uncapturederror', (ev) => {
     const msg = String(ev?.error?.message || ev).slice(0, 400);
     if (gpu.errors.length < 50) gpu.errors.push(msg);
     console.warn('AEGIS/WebGPU: Validierungsfehler', msg);
+    // Einzelne Meldungen sind verkraftbar; eine Serie heißt: Bilder werden verworfen (schwarze Fläche) → Rückfall
+    if (++gpu.errorCount === 25) globalThis.AegisGfx?.fail('WebGPU-Validierungsfehler: ' + msg.split('\n')[0]);
   });
   device.lost?.then((info) => {
     if (info?.reason === 'destroyed') return;
