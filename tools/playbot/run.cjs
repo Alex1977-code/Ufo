@@ -18,6 +18,8 @@ if (!['campaign', 'battle'].includes(mode)) { console.error('Aufruf: node run.cj
 const workers = +opt('workers', 4), out = path.resolve(opt('out', `playbot-${mode}.jsonl`)), n = +opt('n', 30), seed0 = +opt('seed', 1000);
 const profiles = opt('profiles', mode === 'campaign' ? 'weak,avg,good' : 'avg').split(',');
 const frameMs = +opt('frame', 50), verbose = flag('verbose'), root = opt('root', undefined);
+// --ai <0–3>: Stufe der Gegner-KI (Spieleinstellung „Gegner-KI“); ohne Angabe gilt der Standard des Spiels
+const settings = opt('ai') != null ? { aiLevel: +opt('ai') } : {};
 const JOB_LIMIT_MS = mode === 'campaign' ? +opt('limit', 45) * 60000 : 240000;
 
 // ---------- Aufträge ----------
@@ -31,7 +33,7 @@ if (mode === 'campaign') {
   else cells = [{ cell: opt('cell', 'adhoc'), kind: opt('kind', 'crash'), ufoType: opt('ufo', 'scout'), month: +opt('month', 0), tier: +opt('tier', 0), rank: +opt('rank', 0), night: flag('night') }];
   for (const profile of profiles) for (const c of cells) {
     if (c.profiles && !c.profiles.includes(profile)) continue;
-    const k = c.n?.[profile] ?? c.n?.all ?? n;
+    const k = Math.max(1, Math.round((c.n?.[profile] ?? c.n?.all ?? n) * +opt('scale', 1))); // --scale 0.5: halbe Stichprobe je Zelle
     for (let i = 0; i < k; i++) { const { n: _n, profiles: _p, ...spec } = c; jobs.push({ key: `${profile}:${c.cell}:${seed0 + i}`, fn: 'runBattle', arg: { ...spec, profile, seed: seed0 + i } }); }
   }
 }
@@ -73,10 +75,11 @@ async function worker(id) {
   while (queue.length) {
     const job = queue.shift();
     try {
-      if (!S || mode === 'campaign' || used >= 40) { if (S) await S.close(); S = await open({ frameMs, verbose, root }); used = 0; }
+      if (!S || mode === 'campaign' || used >= 40) { if (S) await S.close(); S = await open({ frameMs, verbose, root, settings }); used = 0; }
       used++;
       const res = await runJob(S, job);
       res.key = job.key; if (!res.type) res.type = mode; res.spec = job.arg;
+      if (settings.aiLevel != null) res.aiLevel = settings.aiLevel;
       if (S.errors.length) { res.pageErrors = S.errors.splice(0, 5); }
       if (res.error) { failed++; console.log(`!! ${job.key}: ${res.error}`); await S.close(); S = null; }
       fs.appendFileSync(out, JSON.stringify(res) + '\n');

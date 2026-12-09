@@ -57,7 +57,7 @@ class PropSet {
       if (p.atlas) { geo = geo.clone(); geo.setAttribute('aTile', new THREE.InstancedBufferAttribute(new Float32Array(count * 2), 2)); }
       const m = new THREE.InstancedMesh(geo, p.mat, count);
       m.castShadow = shadows && p.shadow !== false; m.receiveShadow = true;
-      if (p.depth) m.customDepthMaterial = p.depth; // F6: Laub-Cards werfen Schatten mit Alpha-Test
+      if (p.depth) { m.customDepthMaterial = p.depth; m.userData.noAO = true; } // F6: Laub-Cards – Schatten mit Alpha-Test, nicht im AO-Durchlauf
       m.count = 0; m.frustumCulled = false;
       m.userData.bit = p.bit || 0;
       scene.add(m);
@@ -1123,7 +1123,7 @@ export class Tactical {
     const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
     for (const [t, list] of Object.entries(items)) {
       const pp = parts['deco:' + t]; if (!pp) continue;
-      const meshes = pp.map((p) => { const im = new THREE.InstancedMesh(p.geo, p.mat, list.length); im.castShadow = shadows && p.shadow !== false; im.receiveShadow = true; if (p.depth) im.customDepthMaterial = p.depth; this.scene.add(im); return im; });
+      const meshes = pp.map((p) => { const im = new THREE.InstancedMesh(p.geo, p.mat, list.length); im.castShadow = shadows && p.shadow !== false; im.receiveShadow = true; if (p.depth) { im.customDepthMaterial = p.depth; im.userData.noAO = true; } this.scene.add(im); return im; });
       list.forEach((d, i) => {
         const p = this.cellPos(d.x, d.y);
         mtx.compose(pos.set(p.x + d.ox, 0, p.z + d.oz), q.setFromAxisAngle(Y, d.rot), sc.setScalar(d.s));

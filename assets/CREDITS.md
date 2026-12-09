@@ -76,6 +76,19 @@ Lizenztext CC0: https://creativecommons.org/publicdomain/zero/1.0/deed.de
 - **metal_corrugated** – Jenelle van Heerden, Dimitrios Savva (Poly Haven) – https://polyhaven.com/a/corrugated_iron
 - **metal_plate** – Rob Tuytel (Poly Haven) – https://polyhaven.com/a/metal_plate
 
+## Vegetation (F6, `assets/textures/vegetation/`)
+
+Alle Quellen: Poly Haven, CC0 1.0. Die Dateien wurden für AEGIS auf 512/1024 px verkleinert (WebP); die Laub-, Nadel- und Farn-Atlanten sind aus den freigestellten Einzelblättern/-zweigen der genannten Modelle neu zusammengesetzt (Skript: verkleinern, Blätter entlang prozeduraler Zweige anordnen, Farbsaum füllen). Geometrie der Bäume, Büsche, Hecken, Felsen und des Grases entsteht vollständig prozedural in `js/vegetation.js`.
+
+- **bark_oak** (Rinde Laubbäume, Baumstumpf, Holzstapel, Stämme) – Rob Tuytel, Rico Cilliers (Poly Haven) – https://polyhaven.com/a/island_tree_01 (Textur `branches`)
+- **bark_pine** (Rinde Kiefer) – Charlotte Baglioni (Poly Haven) – https://polyhaven.com/a/bark_willow_02
+- **bark_palm** (Rinde Palme) – Dimitrios Savva, Rico Cilliers (Poly Haven) – https://polyhaven.com/a/palm_tree_bark
+- **rock** (Felsen, Geröll, Kiesel) – Dimitrios Savva, Rico Cilliers (Poly Haven) – https://polyhaven.com/a/rock_boulder_dry
+- **leaf_broad**, **leaf_birch** (Laub-Zweige, 2×2-Atlas) – Blätter aus Rob Tuytel, Rico Cilliers (Poly Haven) – https://polyhaven.com/a/island_tree_01 (Textur `leaves`)
+- **needle** (Nadelzweige, 2×2-Atlas) – Triebe aus Rob Tuytel, Rico Cilliers (Poly Haven) – https://polyhaven.com/a/fir_tree_01 (Textur `twig`)
+- **fern** (Farnwedel) – Rob Tuytel, Rico Cilliers (Poly Haven) – https://polyhaven.com/a/fern_02
+- Birkenrinde, Palmwedel, Grashalme, Blüten, Pfützen und Impostor-Texturen: prozedural zur Laufzeit erzeugt (AEGIS-Projekt).
+
 ## Bezugsquellen der Sammlungen
 
 - Poly Haven (alle Modelle/Texturen CC0): https://polyhaven.com/license

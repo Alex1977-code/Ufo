@@ -20,7 +20,7 @@ function startServer(root = ROOT) {
 // (alles Werte, die auch ein Spieler in „Einstellungen“ wählen kann)
 const SETTINGS = { figures: 'simple', dynamicRes: false, idleSaver: false, fpsLimit: 0, confirmEnd: false, animSpeed: 2.5, hdri: 'off', shadows: 'off', shadowFilter: 'off', ao: 'off', bloom: false, filmGrain: false, ssr: false, upscaler: 'spatial', upscale: 'performance', maxDpr: 1, sfx: 0, music: 0, vibration: false, showFps: false };
 
-async function open({ root = ROOT, headless = true, render = false, frameMs = 50, verbose = false, width = 640, height = 400 } = {}) {
+async function open({ root = ROOT, headless = true, render = false, frameMs = 50, verbose = false, width = 640, height = 400, settings = {} } = {}) {
   const server = await startServer(root);
   const browser = await chromium.launch({ headless, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox', '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
   const ctx = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block' });
@@ -28,7 +28,7 @@ async function open({ root = ROOT, headless = true, render = false, frameMs = 50
   const errors = [];
   page.on('pageerror', (e) => { errors.push('pageerror: ' + e.message + ' | ' + (e.stack || '').split('\n').slice(1, 4).join(' / ')); if (verbose) console.error('!!', errors[errors.length - 1]); });
   page.on('console', (m) => { const t = m.text(); if (m.type() === 'error' && !/favicon|Failed to load resource/.test(t)) { errors.push('console.error: ' + t.slice(0, 500)); if (verbose) console.error('!!', t.slice(0, 500)); } else if (verbose && /^\[bot\]/.test(t)) console.log(t); });
-  await page.addInitScript((s) => { try { localStorage.setItem('aegis_settings_v1', JSON.stringify(s)); } catch { /* */ } }, SETTINGS);
+  await page.addInitScript((s) => { try { localStorage.setItem('aegis_settings_v1', JSON.stringify(s)); } catch { /* */ } }, { ...SETTINGS, ...settings });
   await page.addInitScript({ path: path.join(__dirname, 'page', 'vclock.js') });
   const base = `http://127.0.0.1:${server.address().port}/`;
   await page.goto(base + 'index.html');

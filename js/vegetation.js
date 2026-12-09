@@ -20,9 +20,9 @@ export function vegLevel(engine) {
 }
 const LEVEL = {
   //        Büschel je Feld (×Bodentyp), Halme je Büschel, Obergrenze, Ausdünnung (ab, bis, Rest), LOD-Abstände, Varianten, Details, Randbäume
-  low: { tufts: 5, blades: 3, cap: 9000, thin: [16, 46, 0.3], lod: [-1, 34], variants: 2, detail: 0.3, rim: 0.3, flowers: 120 },
+  low: { tufts: 5, blades: 3, cap: 9000, thin: [16, 46, 0.3], lod: [-1, 34], variants: 2, detail: 0.3, rim: 0.22, flowers: 120 },
   med: { tufts: 9, blades: 4, cap: 22000, thin: [22, 60, 0.3], lod: [20, 52], variants: 3, detail: 0.65, rim: 0.6, flowers: 350 },
-  high: { tufts: 14, blades: 5, cap: 38000, thin: [26, 72, 0.32], lod: [30, 66], variants: 4, detail: 1, rim: 1, flowers: 700 },
+  high: { tufts: 14, blades: 5, cap: 38000, thin: [26, 72, 0.32], lod: [30, 66], variants: 3, detail: 1, rim: 1, flowers: 700 },
 };
 
 // ======================= Gemeinsame Uniforms =======================
@@ -68,6 +68,9 @@ export const vegTexturesPending = () => _pending;
 // ======================= Shader-Bausteine =======================
 const NOFLIP_NORMAL = 'vec3 normal = normalize( vNormal );\n\tvec3 nonPerturbedNormal = normal;';
 const VEG_PARS_V = `
+#ifdef VEG_INVARIANT
+  invariant gl_Position;
+#endif
 attribute vec4 aVeg;
 uniform float vegTime; uniform vec3 vegWind;
 varying float vVegSnow;
@@ -105,7 +108,7 @@ varying float vVegSnow;
   varying float vVegFade;
 #endif`;
 const VEG_FADE_F = `
-#ifdef VEG_FADE
+#if defined( VEG_FADE ) && ! defined( VEG_EQ )
   if ( vVegFade > 0.01 ) {
     float vegDi = fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) + vegFrame * 0.618 );
     if ( vegDi < vVegFade ) discard;
@@ -124,9 +127,36 @@ function hook(mat, key, fn, defines) {
 }
 
 // Laub (Alpha-Test, weiche Kugel-Normalen ohne Rückseiten-Umkehr, Wind, Durchleuchten, Ausblenden)
+// Laub empfängt keine Schatten (Innenschatten stecken in den Vertexfarben): spart die Schattenkarten-Zugriffe je Fragment – bei
+// überlappenden Alpha-Cards der größte Kostenblock.
+const NOSHADOW = '#undef USE_SHADOWMAP\n';
 function leafHook(sh) {
-  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>' + VEG_PARS_V).replace('#include <begin_vertex>', VEG_BEGIN_V);
-  sh.fragmentShader = sh.fragmentShader
+  sh.vertexShader = NOSHADOW + sh.vertexShader.replace('#include <common>', '#include <common>' + VEG_PARS_V).replace('#include <begin_vertex>', VEG_BEGIN_V);
+  leafFrag(sh);
+}
+// Impostor: eine zur Kamera gedrehte Fläche (Versatz der Ecken im Sichtraum; Nebel des Krieges vom Baumfuß)
+const BILL_V = `
+  {
+    #ifdef USE_INSTANCING
+      mat3 vegB = mat3( modelMatrix * instanceMatrix );
+    #else
+      mat3 vegB = mat3( modelMatrix );
+    #endif
+    float vegBs = length( vegB[0] );
+    gl_Position = projectionMatrix * ( mvPosition + vec4( normal.x * vegBs, normal.y * mix( vegBs, length( vegB[1] ), 0.6 ), 0.0, 0.0 ) );
+  }`;
+function impHook(sh) {
+  sh.vertexShader = NOSHADOW + sh.vertexShader.replace('#include <common>', '#include <common>' + VEG_PARS_V.replace('uniform float vegTime; uniform vec3 vegWind;', ''))
+    .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3( 0.0, 1.0, 0.0 );')
+    .replace('#include <fog_vertex>', '#include <fog_vertex>' + BILL_V + `
+      vVegSnow = aVeg.z;
+      #ifdef VEG_FADE
+        vVegFade = aFade;
+      #endif`);
+  leafFrag(sh);
+}
+function leafFrag(sh) {
+  sh.fragmentShader = NOSHADOW + sh.fragmentShader
     .replace('#include <common>', '#include <common>' + VEG_PARS_F)
     .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + VEG_FADE_F)
     .replace('#include <normal_fragment_begin>', NOFLIP_NORMAL)
@@ -193,11 +223,38 @@ function grassHook(sh) {
 // ======================= Materialien (einmal je Sitzung) =======================
 const _mat = {};
 const LEAF_TEX = { broad: ['leaf_broad', '#3f5a22'], birch: ['leaf_birch', '#5a6e2a'], needle: ['needle', '#2f4426'], fern: ['fern', '#3a5a24'] };
+const LEAF_COL = { broad: new THREE.Color(0.78, 1.0, 0.66), birch: new THREE.Color(0.92, 1.0, 0.74), needle: new THREE.Color(0.82, 1.0, 0.86) }; // Blattfotos sind leicht oliv → frischeres Grün
+// Überlappende Alpha-Cards sind teuer, weil „discard“ den frühen Tiefentest abschaltet: jedes verdeckte Fragment wird voll
+// beleuchtet. Für Bäume deshalb zwei Durchläufe: erst nur Tiefe (billiger Alpha-Test), dann Beleuchtung mit Tiefe = gleich
+// und ohne discard → jedes sichtbare Laub-Pixel wird genau einmal schattiert.
+function leafPre(kind) {
+  const k = 'leafpre:' + kind;
+  if (_mat[k]) return _mat[k];
+  const base = leafMat(kind);
+  const m = new THREE.MeshBasicMaterial({ map: base.map, alphaTest: 0.42, side: THREE.DoubleSide, colorWrite: false });
+  m.defines = { VEG_FADE: '', VEG_INVARIANT: '' };
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, vegUniforms);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>' + VEG_PARS_V).replace('#include <begin_vertex>', VEG_BEGIN_V);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>' + VEG_PARS_F).replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + VEG_FADE_F);
+  };
+  m.customProgramCacheKey = () => 'veg-leafpre';
+  m.userData.shared = true;
+  return (_mat[k] = m);
+}
+function leafEq(kind) {
+  const k = 'leafeq:' + kind;
+  if (_mat[k]) return _mat[k];
+  const base = leafMat(kind);
+  const m = hook(new THREE.MeshStandardMaterial({ map: base.map, color: base.color, side: THREE.DoubleSide, vertexColors: true, roughness: 0.72, metalness: 0, envMapIntensity: 0.7, depthFunc: THREE.EqualDepth, depthWrite: false }), k, leafHook, { VEG_INVARIANT: '', VEG_EQ: '' });
+  m.userData.depth = base.userData.depth; m.userData.pre = leafPre(kind);
+  return (_mat[k] = m);
+}
 function leafMat(kind) {
   const k = 'leaf:' + kind;
   if (_mat[k]) return _mat[k];
   const map = kind === 'frond' ? tx('frond') : vtex(LEAF_TEX[kind][0], { repeat: false, color: LEAF_TEX[kind][1], alpha: true });
-  const m = hook(new THREE.MeshStandardMaterial({ map, alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.72, metalness: 0, envMapIntensity: 0.7 }), k, leafHook, { VEG_FADE: '' });
+  const m = hook(new THREE.MeshStandardMaterial({ map, color: LEAF_COL[kind] || 0xffffff, alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.72, metalness: 0, envMapIntensity: 0.7 }), k, leafHook, { VEG_FADE: '' });
   // Schatten mit Alpha-Test (und gleichem Wind)
   const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.42, side: THREE.DoubleSide });
   d.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, vegUniforms); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>' + VEG_PARS_V).replace('#include <begin_vertex>', VEG_BEGIN_V); };
@@ -305,7 +362,7 @@ function card(G, p, u, s, rng, { cell = 0, wide = 0.95, crown = null, col = 1, f
       const dx = x - crown.x, dy = (y - crown.y) * crown.sq, dz = z - crown.z, dl = Math.hypot(dx, dy, dz) || 1;
       nx = dx / dl * 0.75 + nrm.x * 0.25; ny = dy / dl * 0.75 + 0.3 + nrm.y * 0.25; nz = dz / dl * 0.75 + nrm.z * 0.25;
       const e = Math.min(1, dl / crown.r);
-      k = col * (0.42 + 0.58 * e * e) * (0.8 + 0.2 * Math.min(1, Math.max(0, (y - crown.y0) / (crown.h || 1))));
+      k = col * (0.5 + 0.5 * e * e) * (0.8 + 0.2 * Math.min(1, Math.max(0, (y - crown.y0) / (crown.h || 1))));
     }
     const nl = Math.hypot(nx, ny, nz) || 1;
     G.vert(x, y, z, nx / nl, ny / nl, nz / nl, r[0] + (ix / 2) * (r[2] - r[0]), r[1] + fy * (r[3] - r[1]), k, k, k, ph, flutter * (0.3 + 0.7 * fy), snow * Math.max(0, nrm.y));
@@ -316,9 +373,9 @@ function card(G, p, u, s, rng, { cell = 0, wide = 0.95, crown = null, col = 1, f
 // ======================= Baum-Wuchs =======================
 // Rekursives Astgerüst: je Tiefe Anzahl/Winkel/Länge der Kinder, Krümmung (Zufall + Schwerkraft/Licht), optional durchgehender Leittrieb
 const SPECIES = {
-  oak: { bark: 'oak', leaf: 'broad', trunk: [2.0, 2.5], r0: [0.3, 0.38], depth: 3, kids: [[3, 4], [2, 3], [2, 3]], from: [0.72, 0.35, 0.3], ang: [0.78, 0.62, 0.6], lenK: [0.95, 0.62, 0.6], radK: [0.62, 0.55, 0.5], wob: [0.1, 0.3, 0.4, 0.5], trop: [0, 0.04, 0.03, 0.02], leafFrom: 2, leafN: [0, 0, 2, 3], cardS: [0.95, 1.3], flare: 0.75, lead: [0.55, 0, 0] },
-  tree: { bark: 'oak', leaf: 'broad', trunk: [4.4, 5.2], r0: [0.19, 0.24], depth: 2, kids: [[7, 9], [2, 3]], from: [0.36, 0.3], ang: [1.02, 0.65], lenK: [0.34, 0.55], radK: [0.5, 0.5], wob: [0.06, 0.3, 0.4], trop: [0.01, 0.1, 0.03], leafFrom: 1, leafN: [0, 3, 3], cardS: [0.9, 1.25], flare: 0.55, lead: [0, 0], topLeaf: 4, shrink: 0.55 },
-  birch: { bark: 'birch', leaf: 'birch', trunk: [5.6, 6.6], r0: [0.11, 0.14], depth: 2, kids: [[9, 12], [2, 2]], from: [0.36, 0.35], ang: [0.72, 0.7], lenK: [0.22, 0.65], radK: [0.4, 0.5], wob: [0.07, 0.25, 0.3], trop: [0.004, -0.02, -0.2], leafFrom: 1, leafN: [0, 2, 3], cardS: [0.6, 0.85], flare: 0.35, lead: [0, 0], topLeaf: 3, shrink: 0.5, sparse: true },
+  oak: { bark: 'oak', leaf: 'broad', trunk: [2.0, 2.5], r0: [0.3, 0.38], depth: 3, kids: [[4, 5], [2, 3], [2, 3]], from: [0.7, 0.35, 0.3], ang: [1.0, 0.65, 0.6], lenK: [0.92, 0.62, 0.6], radK: [0.62, 0.55, 0.5], wob: [0.1, 0.3, 0.4, 0.5], trop: [0, 0.035, 0.02, 0.0], leafFrom: 1, leafN: [0, 1, 2, 3], cardS: [1.0, 1.35], flare: 0.75, lead: [0.62, 0, 0], fill: 10, maxCards: 72 },
+  tree: { bark: 'oak', leaf: 'broad', trunk: [4.4, 5.2], r0: [0.19, 0.24], depth: 2, kids: [[7, 9], [2, 3]], from: [0.36, 0.3], ang: [1.02, 0.65], lenK: [0.34, 0.55], radK: [0.5, 0.5], wob: [0.06, 0.3, 0.4], trop: [0.01, 0.1, 0.03], leafFrom: 1, leafN: [0, 3, 4], cardS: [0.95, 1.3], flare: 0.55, lead: [0, 0], topLeaf: 5, shrink: 0.55, fill: 8, maxCards: 60 },
+  birch: { bark: 'birch', leaf: 'birch', trunk: [5.6, 6.6], r0: [0.11, 0.14], depth: 2, kids: [[11, 14], [2, 2]], from: [0.34, 0.35], ang: [0.72, 0.7], lenK: [0.23, 0.65], radK: [0.4, 0.5], wob: [0.07, 0.25, 0.3], trop: [0.004, -0.02, -0.2], leafFrom: 1, leafN: [0, 3, 4], cardS: [0.65, 0.9], flare: 0.35, lead: [0, 0], topLeaf: 4, shrink: 0.5, sparse: true, fill: 4, maxCards: 56 },
   deadtree: { bark: 'oak', leaf: null, trunk: [1.7, 2.2], r0: [0.2, 0.26], depth: 3, kids: [[2, 3], [2, 3], [1, 2]], from: [0.6, 0.4, 0.4], ang: [0.6, 0.7, 0.7], lenK: [0.75, 0.6, 0.55], radK: [0.62, 0.58, 0.5], wob: [0.12, 0.35, 0.5, 0.6], trop: [0, 0.05, 0.02, 0], leafFrom: 9, leafN: [], cardS: [0, 0], flare: 0.6, lead: [0.5, 0, 0], dead: true, col: [0.86, 0.82, 0.76] },
 };
 const irange = (rng, [a, b]) => a + Math.floor(rng() * (b - a + 1));
@@ -378,27 +435,29 @@ function buildBroad(type, seed, lod) {
   if (crown) {
     const r2 = mulberry(seed * 31 + 5);
     if (lod === 0) {
-      for (const l of sk.leaves) {
+      const max = P.maxCards || 70, step = Math.max(1, sk.leaves.length / max);
+      for (let li = 0; li < sk.leaves.length; li += step) {
+        const l = sk.leaves[Math.floor(li)];
         const u = _d.copy(l.d).multiplyScalar(0.55).add(V(l.p.x - crown.x, (l.p.y - crown.y) * 0.6 + 0.25, l.p.z - crown.z).normalize()).normalize();
         u.x += (r2() - 0.5) * 0.5; u.y += (r2() - 0.5) * 0.4; u.z += (r2() - 0.5) * 0.5; u.normalize();
         const s = P.cardS[0] + r2() * (P.cardS[1] - P.cardS[0]);
         card(L, l.p, u.clone(), s, r2, { cell: Math.floor(r2() * 3), crown, col: 0.92 + r2() * 0.16 });
       }
       // Füll-Laub im Kroneninneren (verdeckt das Astgerüst, gibt Volumen)
-      const fill = P.sparse ? 6 : 16;
+      const fill = P.fill || 8;
       for (let i = 0; i < fill; i++) {
-        const a = r2() * 6.28, e = Math.acos(1 - 2 * r2()), rr = crown.r * 0.55 * Math.cbrt(r2());
+        const a = r2() * 6.28, e = Math.acos(1 - 2 * r2()), rr = crown.r * 0.72 * Math.cbrt(r2());
         const p = V(crown.x + Math.sin(e) * Math.cos(a) * rr, crown.y + crown.rv * 0.15 + Math.cos(e) * rr / crown.sq, crown.z + Math.sin(e) * Math.sin(a) * rr);
-        card(L, p, V(Math.cos(a) * 0.5, 0.75, Math.sin(a) * 0.5).normalize(), P.cardS[1] * 1.25, r2, { cell: 3, crown, centered: true, col: 0.85, flutter: 0.6 });
+        card(L, p, V(Math.cos(a) * 0.5, 0.75, Math.sin(a) * 0.5).normalize(), P.cardS[1] * 1.3, r2, { cell: 3, crown, centered: true, col: 0.85, flutter: 0.6 });
       }
     } else {
       // mittlere Stufe: wenige große Cards (dichte Laubmasse + einzelne Zweige am Rand)
-      const n = P.sparse ? 16 : 26;
+      const n = P.sparse ? 11 : 16;
       for (let i = 0; i < n; i++) {
-        const l = sk.leaves[Math.floor(r2() * sk.leaves.length)];
+        const l = sk.leaves[Math.floor(((i + r2() * 0.9) / n) * sk.leaves.length)];
         const out = V(l.p.x - crown.x, (l.p.y - crown.y) * 0.6 + 0.3, l.p.z - crown.z).normalize();
-        const dense = i % 3 !== 0;
-        card(L, dense ? l.p.clone().lerp(V(crown.x, crown.y, crown.z), 0.25) : l.p, out, P.cardS[1] * (dense ? (P.sparse ? 1.5 : 1.9) : 1.45), r2, { cell: dense ? 3 : Math.floor(r2() * 3), crown, centered: dense, col: 0.95, flutter: 0.8 });
+        const dense = i % 4 !== 0;
+        card(L, dense ? l.p.clone().lerp(V(crown.x, crown.y, crown.z), 0.25) : l.p, out, P.cardS[1] * (dense ? (P.sparse ? 1.45 : 1.75) : 1.4), r2, { cell: dense ? 3 : Math.floor(r2() * 3), crown, centered: dense, col: 0.95, flutter: 0.8 });
       }
     }
   }
@@ -411,18 +470,18 @@ function buildPine(seed, lod) {
   const lean = [(rng() - 0.5) * 0.25, (rng() - 0.5) * 0.25], pts = [], rad = [];
   for (let i = 0; i <= 7; i++) { const t = i / 7, y = -0.12 + (H + 0.12) * t; pts.push(V(lean[0] * t * t, y, lean[1] * t * t)); rad.push(r0 * (1 - t * 0.9) + 0.012); }
   tube(W, pts, rad, lod === 0 ? 8 : 5, { uRep: 2, vScale: 1.6, flare: 0.45 });
-  const y0 = 1.3 + rng() * 0.7, whorls = lod === 0 ? 9 + Math.floor(rng() * 2) : 6, per = lod === 0 ? 5 : 4;
+  const y0 = 1.2 + rng() * 0.6, whorls = lod === 0 ? 9 + Math.floor(rng() * 2) : 7, per = lod === 0 ? 5 : 4;
   const crown = { x: 0, y: (y0 + H) / 2, z: 0, r: 2.0, sq: 2.0 / ((H - y0) / 2), y0, h: H - y0, rv: (H - y0) / 2 };
   let a0 = rng() * 6.28;
   for (let k = 0; k < whorls; k++) {
-    const t = k / (whorls - 1), y = y0 + (H - y0 - 0.5) * Math.pow(t, 0.9), len = (2.05 - 1.6 * t) * (0.85 + rng() * 0.3) * (lod ? 1.08 : 1), cx = lean[0] * (y / H) ** 2, cz = lean[1] * (y / H) ** 2;
+    const t = k / (whorls - 1), y = y0 + (H - y0 - 0.5) * Math.pow(t, 0.9), len = (2.25 - 1.75 * t) * (0.85 + rng() * 0.3) * (lod ? 1.15 : 1), cx = lean[0] * (y / H) ** 2, cz = lean[1] * (y / H) ** 2;
     a0 += 0.9;
     for (let j = 0; j < per; j++) {
       const a = a0 + (j / per) * 6.28 + (rng() - 0.5) * 0.4, up = 0.28 - 0.5 * (1 - t) + (rng() - 0.5) * 0.15;
       const u = V(Math.cos(a), up, Math.sin(a)).normalize(), p = V(cx + Math.cos(a) * 0.05, y + (rng() - 0.5) * 0.25, cz + Math.sin(a) * 0.05);
       const shade = 0.5 + 0.5 * t;
       card(L, p, u, len, rng, { cell: Math.floor(rng() * 3), wide: 0.8, col: shade * (0.9 + rng() * 0.2), cup: 0.13, snow: 1, tilt: V(-Math.sin(a), 0, Math.cos(a)), crown: null });
-      if (lod === 0 && len > 0.9) card(L, p, u, len * 0.92, rng, { cell: Math.floor(rng() * 3), wide: 0.62, col: shade * 0.8, cup: 0.05, snow: 0.3, tilt: V(0, 1, 0) }); // hochkant: Volumen von der Seite
+      if (lod === 0 && len > 1.2 && j % 2 === 0) card(L, p, u, len * 0.92, rng, { cell: Math.floor(rng() * 3), wide: 0.62, col: shade * 0.8, cup: 0.05, snow: 0.3, tilt: V(0, 1, 0) }); // hochkant: Volumen von der Seite
       if (lod === 0 && t < 0.85) { const e = p.clone().addScaledVector(u, len * 0.45); tube(W, [p, e], [0.035 * (1 - t) + 0.012, 0.008], 3, { col: [0.75, 0.72, 0.7] }); }
     }
   }
@@ -544,7 +603,7 @@ function fernGeo(seed) {
   return L.build();
 }
 function cactusGeo(seed) {
-  const rng = mulberry(seed * 71 + 3), G = new Geo(), col = [0.36, 0.5, 0.26];
+  const rng = mulberry(seed * 71 + 3), G = new Geo(), col = [0.2, 0.34, 0.13];
   const column = (pts, r) => {
     const n = pts.length, seg = 14, b = G.count, N = V(), B = V(), T = V();
     for (let i = 0; i < n; i++) {
@@ -572,86 +631,94 @@ export function vegKit(type, variant = 0) {
   const build = (lod) => (type === 'pine' ? buildPine(seed, lod) : type === 'palm' ? buildPalm(seed, lod) : buildBroad(type, seed, lod));
   const mk = (b) => {
     const parts = [{ geo: b.wood, mat: barkMat(b.bark), leaf: false }];
-    if (b.leaf) parts.push({ geo: b.leaf, mat: leafMat(b.leafKind), leaf: true });
+    if (b.leaf) parts.push({ geo: b.leaf, mat: leafMat(b.leafKind), eq: leafEq(b.leafKind), leaf: true });
     return parts;
   };
   const b0 = build(0), b1 = build(1);
   const kit = { key, type, variant, lods: [mk(b0), mk(b1)], crown: b0.crown, height: b0.height, radius: b0.radius, imp: null, tris: [b0, b1].map((b) => (b.wood.index.count + (b.leaf ? b.leaf.index.count : 0)) / 3) };
   return (_kits[key] = kit);
 }
-// Impostor: Seiten- und Draufsicht der mittleren Stufe in eine Textur rendern (nur Grundfarbe), gekreuzte Flächen + Deckfläche
+// Impostor: Schrägansicht (≈ 46° von oben, wie die Einsatzkamera) der mittleren Stufe in eine Textur rendern (nur Grundfarbe);
+// im Einsatz eine einzige, zur Kamera gedrehte Fläche je Baum.
 function bakeImpostor(kit, renderer) {
-  const S = 256, R = kit.radius, H = kit.height;
-  const rt = new THREE.WebGLRenderTarget(S * 2, S, { depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+  const S = 256, e = 0.8, ce = Math.cos(e), se = Math.sin(e), cy = kit.height / 2;
+  // Ausdehnung in der Kameraebene (rechts = x, oben = (0, cos e, −sin e))
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const p of kit.lods[1]) { const a = p.geo.attributes.position; for (let i = 0; i < a.count; i++) { const x = a.getX(i), y = (a.getY(i) - cy) * ce - a.getZ(i) * se; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+  const rt = new THREE.WebGLRenderTarget(S, S, { depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
   rt.texture.colorSpace = THREE.SRGBColorSpace; rt.texture.anisotropy = 2;
   const scene = new THREE.Scene(), mats = [];
   for (const p of kit.lods[1]) {
-    const m = new THREE.MeshBasicMaterial({ map: p.mat.map, vertexColors: true, side: THREE.DoubleSide, alphaTest: p.leaf ? 0.4 : 0 });
-    m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb = pow( max( gl_FragColor.rgb, 0.0 ), vec3( 1.0 / 2.2 ) );'); };
+    const m = new THREE.MeshBasicMaterial({ map: p.mat.map, color: p.mat.color, vertexColors: true, side: THREE.DoubleSide, alphaTest: p.leaf ? 0.4 : 0 });
     mats.push(m); scene.add(new THREE.Mesh(p.geo, m));
   }
-  const cam = new THREE.OrthographicCamera(-R, R, H, 0, 0.1, 100); cam.position.set(0, 0, 50); cam.updateMatrixWorld();
-  const top = new THREE.OrthographicCamera(-R, R, R, -R, 0.1, 100); top.position.set(0, 50, 0); top.up.set(0, 0, -1); top.lookAt(0, 0, 0); top.updateMatrixWorld();
+  const cam = new THREE.OrthographicCamera(x0, x1, y1, y0, 0.1, 200);
+  cam.position.set(0, cy + se * 60, ce * 60); cam.lookAt(0, cy, 0); cam.updateMatrixWorld();
   const prevRT = renderer.getRenderTarget(), prevCol = renderer.getClearColor(new THREE.Color()), prevA = renderer.getClearAlpha(), xr = renderer.xr.enabled, au = renderer.shadowMap.autoUpdate, ac = renderer.autoClear;
   renderer.xr.enabled = false; renderer.shadowMap.autoUpdate = false; renderer.autoClear = true;
   renderer.setClearColor(kit.type === 'deadtree' ? 0x4a4038 : 0x22361a, 0);
-  rt.scissorTest = true;
-  rt.viewport.set(0, 0, S, S); rt.scissor.set(0, 0, S, S); renderer.setRenderTarget(rt); renderer.render(scene, cam);
-  renderer.setRenderTarget(null);
-  rt.viewport.set(S, 0, S, S); rt.scissor.set(S, 0, S, S); renderer.setRenderTarget(rt); renderer.render(scene, top);
+  renderer.setRenderTarget(rt); renderer.render(scene, cam);
   renderer.setRenderTarget(prevRT); renderer.setClearColor(prevCol, prevA); renderer.xr.enabled = xr; renderer.shadowMap.autoUpdate = au; renderer.autoClear = ac;
-  rt.viewport.set(0, 0, S * 2, S); rt.scissor.set(0, 0, S * 2, S); rt.scissorTest = false;
   mats.forEach((m) => m.dispose());
-  {
-    const G = new Geo(), ty = kit.crown ? Math.min(H * 0.8, kit.crown.y + kit.crown.rv * 0.2) : H * 0.6;
-    for (const a of [0.3, 0.3 + Math.PI / 2]) {
-      const dx = Math.cos(a), dz = Math.sin(a), b = G.count;
-      for (const [fx, fy] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) G.vert(dx * R * fx, H * fy, dz * R * fx, -dz * 0.25, 0.9, dx * 0.25, 0.25 + fx * 0.25 * (a > 1 ? -1 : 1), fy, 1, 1, 1, 0, fy * 0.5, 0.6);
-      G.quad(b, b + 1, b + 2, b + 3);
-    }
-    if (kit.crown) { const b = G.count; for (const [fx, fz] of [[-1, 1], [1, 1], [1, -1], [-1, -1]]) G.vert(R * fx, ty, R * fz, fx * 0.2, 1, fz * 0.2, 0.75 + fx * 0.25, 0.5 - fz * 0.5, 1, 1, 1, 0, 0.5, 1); G.quad(b, b + 1, b + 2, b + 3); }
-    const mat = hook(new THREE.MeshStandardMaterial({ map: rt.texture, alphaTest: 0.35, side: THREE.DoubleSide, vertexColors: true, roughness: 0.85, metalness: 0, envMapIntensity: 0.7 }), 'imp', leafHook, { VEG_FADE: '' });
-    const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: rt.texture, alphaTest: 0.35, side: THREE.DoubleSide }); d.userData.shared = true; mat.userData.depth = d;
-    kit.imp = { rt, parts: [{ geo: G.build(), mat, leaf: true }] };
-  }
+  const G = new Geo();
+  for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) G.vert(0, cy, 0, x0 + (x1 - x0) * u, y0 + (y1 - y0) * v, 0, u, v, 1, 1, 1, 0, 0, 0.7);
+  G.quad(0, 1, 2, 3);
+  const geo = G.build(); geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, cy, 0), Math.max(kit.height, kit.radius * 2));
+  const mat = hook(new THREE.MeshStandardMaterial({ map: rt.texture, alphaTest: 0.35, side: THREE.DoubleSide, vertexColors: true, roughness: 0.85, metalness: 0, envMapIntensity: 0.7 }), 'imp', impHook, { VEG_FADE: '' });
+  mat.userData.shared = false; // Textur gehört zum Bausatz, Material je Bausatz
+  const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: rt.texture, alphaTest: 0.35, side: THREE.DoubleSide });
+  d.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>' + BILL_V); };
+  d.customProgramCacheKey = () => 'veg-impdepth';
+  d.userData.shared = true; mat.userData.shared = true; mat.userData.depth = d;
+  kit.imp = { rt, parts: [{ geo, mat, leaf: true }] };
 }
 
 // ======================= Instanz-Satz mit LOD und Kronen-Ausblendung (Schnittstelle wie PropSet) =======================
 export class VegSet {
-  constructor(scene, kit, count, shadows, { lodDist = [30, 66], minLod = 0, renderer = null, rim = false } = {}) {
-    this.kit = kit; this.scene = scene; this.cap = count; this.shadows = shadows; this.lodDist = lodDist; this.minLod = minLod; this.renderer = renderer; this.rim = rim;
-    this.base = []; this.color = []; this.shown = []; this.lod = []; this.fade = []; this.fadeT = []; this.pos = []; this.scl = []; this.cc = [];
+  constructor(scene, kit, count, shadows, { lodDist = [30, 66], minLod = 0 } = {}) {
+    this.kit = kit; this.scene = scene; this.cap = count; this.shadows = shadows; this.lodDist = lodDist; this.minLod = minLod;
+    this.base = []; this.color = []; this.shown = []; this.lod = []; this.fade = []; this.fadeT = []; this.pos = []; this.scl = []; this.cc = []; this.minL = [];
     this.meshes = [null, null, null]; this.dirty = true; this.fading = false;
     this._white = new THREE.Color(1, 1, 1);
   }
   _mk(lv) {
-    const parts = lv === 2 ? this.kit.imp.parts : this.kit.lods[lv];
-    return (this.meshes[lv] = parts.map((p) => {
+    const parts = lv === 2 ? this.kit.imp.parts : this.kit.lods[lv], out = [];
+    for (const p of parts) {
       const g = new THREE.BufferGeometry(); // eigene Hülle (Instanz-Attribut aFade), Vertexdaten geteilt
       for (const k of Object.keys(p.geo.attributes)) g.setAttribute(k, p.geo.attributes[k]);
       g.setIndex(p.geo.index); g.boundingSphere = p.geo.boundingSphere; g.boundingBox = p.geo.boundingBox;
       if (p.leaf) g.setAttribute('aFade', new THREE.InstancedBufferAttribute(new Float32Array(this.cap), 1));
-      const m = new THREE.InstancedMesh(g, p.mat, this.cap);
+      const mat = p.eq || p.mat;
+      const m = new THREE.InstancedMesh(g, mat, this.cap);
       m.count = 0; m.visible = false; m.frustumCulled = false;
-      m.castShadow = this.shadows; m.receiveShadow = true;
-      if (p.mat.userData.depth) m.customDepthMaterial = p.mat.userData.depth;
-      m.userData.leaf = !!p.leaf; m.userData.veg = true;
+      m.castShadow = this.shadows; m.receiveShadow = !p.leaf;
+      if (mat.userData.depth) m.customDepthMaterial = mat.userData.depth;
+      m.userData.leaf = !!p.leaf; m.userData.veg = true; m.userData.noAO = !!p.leaf; // Alpha-Cards wären im AO-Durchlauf volle Flächen
       m.setColorAt(0, this._white);
       this.scene.add(m);
-      return m;
-    }));
+      out.push(m);
+      if (p.eq) { // Tiefen-Vor-Durchlauf: gleiche Geometrie und Instanzdaten, zuerst gezeichnet
+        const pre = new THREE.InstancedMesh(g, mat.userData.pre, this.cap);
+        pre.instanceMatrix = m.instanceMatrix; pre.count = 0; pre.visible = false; pre.frustumCulled = false;
+        pre.castShadow = false; pre.receiveShadow = false; pre.renderOrder = -1;
+        pre.userData.veg = true; pre.userData.noAO = true; pre.userData.pre = true;
+        this.scene.add(pre); m.userData.preMesh = pre;
+      }
+    }
+    return (this.meshes[lv] = out);
   }
   add(mtx, colors) {
     const i = this.base.length;
     this.base.push(mtx.clone());
     const c = colors?.[1] || colors?.[0];
     this.color.push(c ? new THREE.Color(c).lerp(this._white, 0.35) : new THREE.Color(1, 1, 1));
-    this.shown.push(false); this.lod.push(1); this.fade.push(0); this.fadeT.push(0);
+    this.shown.push(false); this.lod.push(1); this.fade.push(0); this.fadeT.push(0); this.minL.push(this.minLod);
     const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(); mtx.decompose(p, q, s);
     this.pos.push(p); this.scl.push(s);
     const cr = this.kit.crown; this.cc.push(cr ? new THREE.Vector3(cr.x, cr.y, cr.z).applyMatrix4(mtx) : p);
     return i;
   }
+  addFree(mtx, col) { const i = this.add(mtx, [null, col]); this.minL[i] = 1; this.shown[i] = true; this.dirty = true; return i; }
   show(i, on) { if (this.shown[i] !== on) { this.shown[i] = on; this.dirty = true; } }
   setMask() {}
   // LOD je Instanz nach Kameraabstand, Kronen-Ausblendung über Einheiten (Sichtlinie Kamera → Einheit schneidet die Krone)
@@ -664,7 +731,7 @@ export class VegSet {
       const p = this.pos[i], d = Math.hypot(cam.x - p.x, cam.y - p.y - kit.height * 0.5, cam.z - p.z);
       const cur = this.lod[i], hy = 1.08; // Hysterese gegen Flackern an der Grenze
       let want = d < D[0] * (cur === 0 ? hy : 1) ? 0 : d < D[1] * (cur <= 1 ? hy : 1) ? 1 : 2;
-      if (want < this.minLod) want = this.minLod;
+      if (want < this.minL[i]) want = this.minL[i];
       if (want === 2 && !impOk) want = 1;
       if (want !== cur) { this.lod[i] = want; this.dirty = true; }
       if (cr && reveal) {
@@ -699,7 +766,7 @@ export class VegSet {
         }
         n++;
       }
-      if (ms) for (const m of ms) { m.count = n; m.visible = n > 0; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; const af = m.geometry.attributes.aFade; if (af) af.needsUpdate = true; }
+      if (ms) for (const m of ms) { m.count = n; m.visible = n > 0; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; const af = m.geometry.attributes.aFade; if (af) af.needsUpdate = true; const pre = m.userData.preMesh; if (pre) { pre.count = n; pre.visible = n > 0; } }
     }
   }
   counts() { const c = [0, 0, 0]; for (let i = 0; i < this.base.length; i++) if (this.shown[i]) c[this.lod[i]]++; return c; }
@@ -726,9 +793,9 @@ export function vegPropDefs() {
       for (let i = 0; i < 9; i++) { const a = rng() * 6.28, r = 0.62 + rng() * 0.33; add(0.09 + rng() * 0.13, Math.cos(a) * r, -0.02, Math.sin(a) * r, 10 + i); }
       return [{ geo: G.build(), mat: rockMat() }];
     }),
-    'deco:bush': once('deco:bush', () => { const b = bushGeo(8, { r: 0.55, h: 0.75, cards: 14 }); return [{ geo: b.leaf, mat: leafMat('broad'), tint: true, shadow: false }, { geo: b.wood, mat: barkMat('oak'), shadow: false }]; }),
-    'deco:drybush': once('deco:drybush', () => { const b = bushGeo(12, { r: 0.42, h: 0.6, cards: 7, dry: true }); return [{ geo: b.wood, mat: barkMat('oak'), shadow: false }, { geo: b.leaf, mat: leafMat('birch'), shadow: false }]; }),
-    'deco:fern': once('deco:fern', () => [{ geo: fernGeo(4), mat: leafMat('fern'), shadow: false }]),
+    'deco:bush': once('deco:bush', () => { const b = bushGeo(8, { r: 0.55, h: 0.75, cards: 14 }); return [{ geo: b.leaf, mat: leafMat('broad'), depth: leafMat('broad').userData.depth, tint: true, shadow: false }, { geo: b.wood, mat: barkMat('oak'), shadow: false }]; }),
+    'deco:drybush': once('deco:drybush', () => { const b = bushGeo(12, { r: 0.42, h: 0.6, cards: 7, dry: true }); return [{ geo: b.wood, mat: barkMat('oak'), shadow: false }, { geo: b.leaf, mat: leafMat('birch'), depth: leafMat('birch').userData.depth, shadow: false }]; }),
+    'deco:fern': once('deco:fern', () => [{ geo: fernGeo(4), mat: leafMat('fern'), depth: leafMat('fern').userData.depth, shadow: false }]),
     'deco:cactus': once('deco:cactus', () => [{ geo: cactusGeo(6), mat: plainMat('cactus', { roughness: 0.6 }) }]),
     'deco:pebbles': once('deco:pebbles', () => {
       const G = new Geo();
@@ -751,7 +818,7 @@ const GRASS_FLOORS = {
 const NATURAL = new Set(['grass', 'field', 'field2', 'dirt', 'sand', 'snow', 'burnt', 'gravel', 'mud', 'shore', 'crops', 'vineyard', 'graveyard']);
 const SOFT_WALL = new Set(['tree', 'pine', 'birch', 'oak', 'palm', 'deadtree', 'bush', 'stump', 'fence', 'chainlink']); // Gras bleibt im Feld (außer am Stamm)
 function tuftGeo(blades, seed) {
-  const rng = mulberry(seed), G = new Geo(), rows = 3;
+  const rng = mulberry(seed), G = new Geo(), rows = 2;
   for (let b = 0; b < blades; b++) {
     const a = (b / blades) * 6.28 + rng() * 1.2, off = 0.015 + rng() * 0.05, lean = 0.12 + rng() * 0.3, h = 0.6 + rng() * 0.4, tw = a + 1.57 + (rng() - 0.5) * 1.2, w0 = 0.011 + rng() * 0.008;
     const dx = Math.cos(a), dz = Math.sin(a), wx = Math.cos(tw), wz = Math.sin(tw), base = G.count, tint = 0.85 + rng() * 0.3;
@@ -805,9 +872,12 @@ export class Vegetation {
   // ---------- Schlüssel/Sätze für buildProps ----------
   propKey(t, vr) { return TREE_TYPES.has(t) ? t + '#' + ((vr >>> 0) % this.L.variants) : t; }
   isKey(v) { return typeof v === 'string' && v.includes('#') && TREE_TYPES.has(v.split('#')[0]); }
-  makeSet(v, n, shadows, rim = false) {
-    const [t, vr] = v.split('#'), kit = vegKit(t, +vr);
-    const set = new VegSet(this.scene, kit, n, shadows, { lodDist: this.L.lod, minLod: this.simple || rim || this.L.lod[0] < 0 ? 1 : 0, renderer: this.engine.renderer, rim });
+  makeSet(v, n, shadows) {
+    const [t, vr] = v.split('#'), kit = vegKit(t, +vr), rim = this.rimPlan?.[v] || [];
+    const set = new VegSet(this.scene, kit, n + rim.length, shadows, { lodDist: this.L.lod, minLod: this.simple || this.L.lod[0] < 0 ? 1 : 0 });
+    // Baumreihen außerhalb der Karte: gleiche Instanz-Sätze (keine zusätzlichen Draw-Calls), höchstens mittlere Stufe, immer sichtbar
+    for (const [mtx, col] of rim) set.addFree(mtx, col);
+    if (this.rimPlan) delete this.rimPlan[v];
     this.sets.push(set);
     return set;
   }
@@ -836,7 +906,7 @@ export class Vegetation {
       const h = (F.h[0] + (F.h[1] - F.h[0]) * (0.25 + 0.75 * rng()) * (0.65 + 0.7 * n)) * sc;
       const w = F.w * (0.85 + rng() * 0.4) * (0.8 + 0.4 * sc);
       // Farbvariation: großflächige Flecken (heller/gelber/dunkler) + feine Streuung
-      col.setHSL(F.hsl[0] - (n - 0.5) * 0.07 - (n2 > 0.72 ? 0.03 : 0), F.hsl[1] * (0.8 + 0.4 * n2), F.hsl[2] + (n - 0.5) * F.dl * 2 + (rng() - 0.5) * 0.06);
+      col.setHSL(F.hsl[0] - (n - 0.5) * 0.07 - (n2 > 0.72 ? 0.03 : 0), F.hsl[1] * (0.8 + 0.4 * n2), F.hsl[2] + (n - 0.5) * F.dl * 2 + (rng() - 0.5) * 0.06, THREE.SRGBColorSpace);
       buckets[Math.min(chh - 1, Math.max(0, Math.floor(cy / CH))) * cw + Math.min(cw - 1, Math.max(0, Math.floor(cx / CH)))].push([wx, wz, w, h, rng() * 6.28, col.r, col.g, col.b, rng(), edge]);
     };
     for (let y = 0; y < m.H; y++) for (let x = 0; x < m.W; x++) {
@@ -892,7 +962,7 @@ export class Vegetation {
         im.setMatrixAt(i, mtx); im.setColorAt(i, col.setRGB(t[5], t[6], t[7])); rnd[i] = t[8];
       });
       g.setAttribute('aRnd', new THREE.InstancedBufferAttribute(rnd, 1));
-      im.castShadow = false; im.receiveShadow = true; im.userData.veg = true;
+      im.castShadow = false; im.receiveShadow = true; im.userData.veg = true; im.userData.noAO = true; // dünne Halme: keine AO-Säume
       im.computeBoundingSphere();
       this.scene.add(im);
       this.chunks.push({ im, n: list.length, c: im.boundingSphere.center.clone(), r: im.boundingSphere.radius });
@@ -932,7 +1002,7 @@ export class Vegetation {
     }
     im.count = k;
     g.setAttribute('aRnd', new THREE.InstancedBufferAttribute(rnd, 1));
-    im.receiveShadow = true; im.castShadow = false; im.frustumCulled = false; im.userData.veg = true;
+    im.receiveShadow = true; im.castShadow = false; im.frustumCulled = false; im.userData.veg = true; im.userData.noAO = true;
     this.scene.add(im); this.flowers = im;
   }
   // Weinreben: Spalier (Pfähle, Drähte) mit Laubwand entlang der Reihe
@@ -954,7 +1024,7 @@ export class Vegetation {
     for (const [geo, mat, depth] of parts) {
       const im = new THREE.InstancedMesh(geo, mat, vines.length);
       vines.forEach(([x, y], i) => { const p = this.cellPos(x, y), r2 = mulberry(x * 31 + y * 57); mtx.compose(pos.set(p.x, 0, p.z), q.setFromAxisAngle(Y, r2() < 0.5 ? 0 : Math.PI), sc.set(1, 0.92 + r2() * 0.16, 1)); im.setMatrixAt(i, mtx); im.setColorAt(i, col.setHSL(0.24 + r2() * 0.04, 0.25, 0.8 + r2() * 0.15)); });
-      im.castShadow = this.shadows; im.receiveShadow = true; if (depth) im.customDepthMaterial = depth;
+      im.castShadow = this.shadows; im.receiveShadow = true; if (depth) { im.customDepthMaterial = depth; im.userData.noAO = true; }
       this.scene.add(im);
     }
   }
@@ -969,7 +1039,7 @@ export class Vegetation {
       if (!cells.length || n < 1) return null;
       const im = new THREE.InstancedMesh(geo, mat, n);
       for (let i = 0; i < n; i++) { const [x, y] = cells[Math.floor(rng() * cells.length)], p = this.cellPos(x, y); fn(p.x + rng() * 1.9 - 0.95, p.z + rng() * 1.9 - 0.95, i, im); }
-      im.castShadow = shadow && this.shadows; im.receiveShadow = true; im.frustumCulled = false;
+      im.castShadow = shadow && this.shadows; im.receiveShadow = true; im.frustumCulled = false; im.userData.noAO = true;
       this.scene.add(im); return im;
     };
     // Steine
@@ -1036,9 +1106,9 @@ export class Vegetation {
       }
       const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
       const FOL = biome === 'desert' ? ['#eae4b4', '#dcd6a4'] : biome === 'arctic' ? ['#dfe8e2', '#cfdcd6'] : ['#ffffff', '#e4f2c8', '#c8dcb0', '#f0e2a8'];
+      this.rimPlan = {};
       for (const [key, list] of Object.entries(plan)) {
-        const set = this.makeSet(key, list.length, this.shadows, true);
-        for (const [x, z] of list) { const s = 0.9 + rng() * 0.45; mtx.compose(pos.set(x, 0, z), q.setFromAxisAngle(Y, rng() * 6.28), sc.set(s, s * (0.9 + rng() * 0.25), s)); const i = set.add(mtx, [null, new THREE.Color(FOL[Math.floor(rng() * FOL.length)]).multiplyScalar(0.85 + rng() * 0.2)]); set.show(i, true); }
+        this.rimPlan[key] = list.map(([x, z]) => { const s = 0.9 + rng() * 0.45; mtx.compose(pos.set(x, 0, z), q.setFromAxisAngle(Y, rng() * 6.28), sc.set(s, s * (0.9 + rng() * 0.25), s)); return [mtx.clone(), new THREE.Color(FOL[Math.floor(rng() * FOL.length)]).multiplyScalar(0.85 + rng() * 0.2)]; });
       }
     }
     // Felsen am Rand (Wüste/Arktis mehr)
@@ -1127,8 +1197,11 @@ export class Vegetation {
       rv.push(u.obj.position.x, 1.0, u.obj.position.z);
     }
     if (tac.phase === 'player' && tac.cursor && tac.inb?.(tac.cursor.x, tac.cursor.y)) { const p = this.cellPos(tac.cursor.x, tac.cursor.y); rv.push(p.x, 0.4, p.z); }
+    if (this.fadeOff) rv.length = 0; // nur für Vergleichsbilder/Tests
+    if (this.rimPlan) { for (const k of Object.keys(this.rimPlan)) this.makeSet(k, 0, this.shadows); this.rimPlan = null; }
     // Impostor-Texturen backen, sobald die Laubtexturen geladen sind (je Bild höchstens einer)
-    let baked = false;
+    let baked = false, live = false;
+    if (this._epoch !== _texEpoch) { this._epoch = _texEpoch; live = true; } // Textur nachgeladen → Standbild erneuern
     for (const s of this.sets) {
       const kit = s.kit;
       if (!baked && !kit.imp && _pending === 0 && eng.renderer && kit.imp !== false) {
@@ -1136,7 +1209,9 @@ export class Vegetation {
         baked = true;
       }
       s.update(cam, dt, rv);
+      if (s.fading) live = true;
     }
+    if (baked || live) { if (baked || this._epoch === _texEpoch && !this.sets.some((s) => s.fading)) eng.resetHistory?.(); eng.invalidate?.(); }
   }
   stats() {
     const lod = [0, 0, 0]; for (const s of this.sets) { const c = s.counts(); lod[0] += c[0]; lod[1] += c[1]; lod[2] += c[2]; }
@@ -1160,7 +1235,7 @@ export function vegViewerEntries() {
   out.push({ id: 'veg:grass', label: 'Grasfläche (4 × 4 m)', sub: 'Büschel, instanziert', grp: 'Gras', build: () => {
     const rng = mulberry(5), n = 900, geo = tuftGeo(5, 11), im = new THREE.InstancedMesh(geo, grassMat(), n), rnd = new Float32Array(n);
     const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
-    for (let i = 0; i < n; i++) { const x = rng() * 4 - 2, z = rng() * 4 - 2, nn = fbm(x * 0.5, z * 0.5); mtx.compose(pos.set(x, 0, z), q.setFromAxisAngle(Y, rng() * 6.28), sc.set(1, 0.3 + rng() * 0.25, 1)); im.setMatrixAt(i, mtx); im.setColorAt(i, col.setHSL(0.235 - (nn - 0.5) * 0.07, 0.46, 0.26 + nn * 0.1)); rnd[i] = 0; }
+    for (let i = 0; i < n; i++) { const x = rng() * 4 - 2, z = rng() * 4 - 2, nn = fbm(x * 0.5, z * 0.5); mtx.compose(pos.set(x, 0, z), q.setFromAxisAngle(Y, rng() * 6.28), sc.set(1, 0.3 + rng() * 0.25, 1)); im.setMatrixAt(i, mtx); im.setColorAt(i, col.setHSL(0.235 - (nn - 0.5) * 0.07, 0.46, 0.26 + nn * 0.1, THREE.SRGBColorSpace)); rnd[i] = 0; }
     geo.setAttribute('aRnd', new THREE.InstancedBufferAttribute(rnd, 1));
     if (!vegUniforms.vegPress.value) vegUniforms.vegPress.value = whiteTex();
     const g = new THREE.Group(); g.add(im); im.receiveShadow = true;

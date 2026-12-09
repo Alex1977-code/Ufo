@@ -29,6 +29,8 @@ Weitere Schalter von `run.cjs`:
 | Schalter | Bedeutung |
 |---|---|
 | `--root <Ordner>` | Spielstand aus einem anderen Ordner laden, z. B. aus einem eingefrorenen Abzug (`git archive HEAD`). Wichtig, solange andere am Arbeitsverzeichnis arbeiten. |
+| `--ai <0–3>` | Stufe der Gegner-KI (Spieleinstellung „Gegner-KI“: 0 Klassisch, 1 Taktisch, 2 Erfahren, 3 Elite). Ohne Angabe gilt der Standard des Spiels. |
+| `--scale <f>` | Stichprobe je Zelle skalieren, z. B. `0.5` |
 | `--seed <n>` | erster Startwert; Lauf i nutzt `seed + i` |
 | `--fresh` | Ausgabedatei neu beginnen. Ohne den Schalter werden vorhandene Läufe übersprungen (fortsetzbar). |
 | `--nojitter` | Profilwerte ohne Streuung je Kampagne |
