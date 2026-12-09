@@ -179,7 +179,9 @@ test('WebGPU: Menü, Weltkarte, Basis, Abfangkampf und Bodenkampf laufen ohne pa
 // F5: Vegetation im WebGPU-Pfad. Vorher (nur onBeforeCompile-Haken) war Gras/Laub unter WebGPU schwarz gesprenkelt
 // (Nullnormale der Halmspitze → NaN, Laub im EqualDepth-Durchgang mit Löchern) und ferne Bäume (Impostoren) fehlten.
 // Prüfung: dichtes Waldstück von oben, HUD ausgeblendet – Anteil fast schwarzer Pixel im Bodenbereich unter 1 %.
-test('WebGPU: Wald-Einsatz – Gras und Laub ohne schwarze Flächen, Vegetation über TSL', { skip: !HAS_GPU && 'kein WebGPU', timeout: 1800000 }, async () => {
+// Schwerer Test (Software-GPU: mehrere Minuten): auf den 2-Kern-CI-Rechnern rendert SwiftShader den Wald nicht im Zeitlimit
+// → nur lokal (npm run test:e2e); auf CI übersprungen.
+test('WebGPU: Wald-Einsatz – Gras und Laub ohne schwarze Flächen, Vegetation über TSL', { skip: (!HAS_GPU && 'kein WebGPU') || (process.env.CI && 'auf CI zu langsam (SwiftShader) – lokal ausführen'), timeout: 1800000 }, async () => {
   const { page, ctx, errors } = await open('?gfx=webgpu');
   const warns = [];
   page.on('console', (m) => { const t = m.text(); if (/AttributeNode|Vegetation|Impostor|Instanzmatrix/.test(t)) warns.push(t.slice(0, 200)); });

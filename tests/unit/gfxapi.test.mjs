@@ -193,6 +193,7 @@ test('index.html: keine feste Importmap mehr, gfxboot.js startet beide Wege; Off
 
 test('Kompatibilitätsschicht exportiert alles, was three.module.min.js exportiert (Addons bleiben importierbar)', async () => {
   globalThis.self = globalThis; // three.webgpu liest self.GPUShaderStage beim Laden
+  if (typeof globalThis.navigator === 'undefined') globalThis.navigator = { userAgent: 'node' }; // Node 20 hat kein navigator
   const gl = await import(pathToFileURL(path.join(ROOT, 'vendor/three/three.module.min.js')).href);
   const gpu = await import(pathToFileURL(path.join(ROOT, 'js/gpu/three-gpu.js')).href);
   const missing = Object.keys(gl).filter((k) => !(k in gpu));
