@@ -46,6 +46,9 @@ export const ENVIRONMENTS = {
 export const environmentNames = () => Object.keys(ENVIRONMENTS);
 
 let _engine = null, _renderer = null;
+// WebGPU-Pfad (F4): Bausteine aus js/gpu/environment-gpu.js; die Drehung steckt dort in der PMREM (Cache-Schlüssel + Drehung)
+const GPU = () => globalThis.__aegisGpu || null;
+const rk = (rot) => (GPU() ? '|r' + GPU().env.rotKey(rot || 0) : '');
 const _cache = new WeakMap(); // renderer -> Map(key -> Promise<Texture>)
 const _pmrems = new WeakMap(); // renderer -> PMREMGenerator
 export const envStats = { loaded: 0, failed: 0, fallbacks: 0, lastMs: 0 };
@@ -73,8 +76,12 @@ function resolveQuality(q) {
 }
 
 // Prozedurale Ersatz-Umgebung (wie bisher im Bodenkampf: Himmelsverlauf + Sonne → PMREM)
-function buildFallback(renderer, name) {
+function buildFallback(renderer, name, rot = 0) {
   const p = (ENVIRONMENTS[name] || ENVIRONMENTS.day).fb;
+  if (GPU()) {
+    envStats.fallbacks++;
+    return GPU().env.fallbackEnvironmentGpu({ pmrem: pmremOf(renderer), fb: p, rot, userData: { envName: name, fallback: true, quality: 'off' } });
+  }
   const scene = new THREE.Scene();
   const mat = new THREE.ShaderMaterial({
     uniforms: { top: { value: new THREE.Color(p.top) }, hor: { value: new THREE.Color(p.hor) }, ground: { value: new THREE.Color(p.ground) } },
@@ -97,34 +104,47 @@ function buildFallback(renderer, name) {
   return tex;
 }
 
-function fallbackTexture(renderer, name) {
-  const c = cacheOf(renderer), key = name + '|off';
-  if (!c.has(key)) c.set(key, Promise.resolve(buildFallback(renderer, name)));
+function fallbackTexture(renderer, name, rot = 0) {
+  const c = cacheOf(renderer), key = name + '|off' + rk(rot);
+  if (!c.has(key)) c.set(key, Promise.resolve(buildFallback(renderer, name, rot)));
   return c.get(key);
 }
 
 // Synchron vorhandene Ersatzumgebung (für sofortiges Anwenden)
 const _fbSync = new WeakMap();
-function fallbackSync(renderer, name) {
+function fallbackSync(renderer, name, rot = 0) {
   let m = _fbSync.get(renderer);
   if (!m) { m = new Map(); _fbSync.set(renderer, m); }
-  if (!m.has(name)) {
-    const t = buildFallback(renderer, name);
-    m.set(name, t);
-    cacheOf(renderer).set(name + '|off', Promise.resolve(t));
+  const id = name + rk(rot);
+  if (!m.has(id)) {
+    const t = buildFallback(renderer, name, rot);
+    m.set(id, t);
+    cacheOf(renderer).set(name + '|off' + rk(rot), Promise.resolve(t));
   }
-  return m.get(name);
+  return m.get(id);
 }
 
-export function loadEnvironment(renderer, name, { quality } = {}) {
+export function loadEnvironment(renderer, name, { quality, rotation = 0 } = {}) {
   renderer = renderer || _renderer;
   if (!ENVIRONMENTS[name]) { console.warn('AEGIS: unbekannte Umgebung', name); name = 'day'; }
   const q = resolveQuality(quality);
-  if (q === 'off') return fallbackTexture(renderer, name);
-  const c = cacheOf(renderer), key = `${name}|${q}`;
+  if (q === 'off') return fallbackTexture(renderer, name, rotation);
+  const c = cacheOf(renderer), key = `${name}|${q}${rk(rotation)}`;
   if (c.has(key)) return c.get(key);
   const t0 = performance.now();
   const url = `${BASE}${ENVIRONMENTS[name].id}_${q}.hdr`;
+  if (GPU()) {
+    const pg = GPU().env.loadEnvironmentGpu({ pmrem: pmremOf(renderer), url, rot: rotation, userData: { envName: name, fallback: false, quality: q, url } })
+      .then((tex) => { envStats.loaded++; envStats.lastMs = Math.round(performance.now() - t0); return tex; })
+      .catch((err) => {
+        console.warn('AEGIS: HDRI nicht ladbar (offline?) – prozedurale Umgebung:', url, err?.message || '');
+        envStats.failed++;
+        c.delete(key);
+        return fallbackSync(renderer, name, rotation);
+      });
+    c.set(key, pg);
+    return pg;
+  }
   const pr = new Promise((resolve) => {
     new RGBELoader().setDataType(THREE.HalfFloatType).load(url, (hdr) => {
       try {
@@ -156,7 +176,7 @@ export function loadEnvironment(renderer, name, { quality } = {}) {
 function setOnScene(scene, tex, o) {
   scene.environment = tex;
   if (typeof o.intensity === 'number') scene.environmentIntensity = o.intensity;
-  const rot = o.rotation || 0;
+  const rot = GPU() ? 0 : o.rotation || 0; // WebGPU: Drehung ist bereits in die PMREM eingerechnet
   if (scene.environmentRotation) scene.environmentRotation.set(0, rot, 0);
   if (o.background === 'blurred' || o.background === 'sky') {
     scene.background = tex;
@@ -175,9 +195,9 @@ export function applyEnvironment(scene, name, opts = {}) {
   const token = (scene.userData.__envToken = (scene.userData.__envToken || 0) + 1);
   // Sofort die prozedurale Fassung, falls das HDRI noch nicht im Cache liegt
   const q = resolveQuality(o.quality);
-  const ready = cacheOf(renderer).get(`${name}|${q}`);
-  if (!ready && !scene.environment) setOnScene(scene, fallbackSync(renderer, name), o);
-  return loadEnvironment(renderer, name, { quality: q }).then((tex) => {
+  const ready = cacheOf(renderer).get(`${name}|${q}${rk(o.rotation)}`);
+  if (!ready && !scene.environment) setOnScene(scene, fallbackSync(renderer, name, o.rotation || 0), o);
+  return loadEnvironment(renderer, name, { quality: q, rotation: o.rotation || 0 }).then((tex) => {
     if (scene.userData.__envToken !== token) return tex; // inzwischen anderes Preset gewählt
     setOnScene(scene, tex, o);
     if (_engine && _engine.active?.scene === scene) { _engine.resetHistory(); _engine.invalidate(); }
@@ -196,6 +216,7 @@ export function applyEnvironment(scene, name, opts = {}) {
 // Hinweis: CSM ersetzt global die Shader-Chunks lights_fragment_begin/lights_pars_begin (wirkungslos ohne USE_CSM).
 // ---------------------------------------------------------------------------
 export function createSunWithCSM(scene, camera, opts = {}) {
+  if (GPU()) return GPU().env.createSunWithCSMGpu(scene, camera, opts, _engine); // WebGPU: CSMShadowNode (gleiche API)
   const mobile = !!_engine?.mobile;
   const size = opts.shadowMapSize || Math.min(_engine?.shadowSize || 2048, mobile ? 1024 : 2048);
   const csm = new CSM({

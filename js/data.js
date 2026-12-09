@@ -15,16 +15,16 @@ export const WEAPONS = {
   rocket: { name: 'Raketenwerfer RW-3', short: 'Werfer', icon: '🚀', dtype: 'expl', dmg: 70, radius: 2.4, fx: 'rocket', snap: { tu: 0.45, acc: 0.55 }, aimed: { tu: 0.75, acc: 1.0 }, range: 30, mag: 1, reload: 0.25,
     ammo: { rk_light: {}, rk_heavy: { dmg: 105, radius: 3.2 }, rk_fire: { dmg: 50, dtype: 'fire', radius: 2.8, burn: 3 } }, hands: 2, heavy: true, noReact: true, tile: true, cost: 20000, avail: true },
   lpistol: { name: 'Laser-Pistole L2', short: 'L-Pistole', icon: '🔦', dtype: 'laser', dmg: 40, fx: 'laser', snap: { tu: 0.16, acc: 0.68 }, aimed: { tu: 0.32, acc: 0.9 }, range: 18, hands: 1, cost: 22000, req: 'laser' },
-  laser: { name: 'Laser-Gewehr L4', short: 'Laser', icon: '🔴', dtype: 'laser', dmg: 52, fx: 'laser', snap: { tu: 0.25, acc: 0.68 }, aimed: { tu: 0.5, acc: 1.2 }, auto: { tu: 0.33, acc: 0.48, shots: 3 }, range: 26, hands: 2, cost: 42000, req: 'laser' },
+  laser: { name: 'Laser-Gewehr L4', short: 'Laser', icon: '🔴', dtype: 'laser', dmg: 52, fx: 'laser', snap: { tu: 0.25, acc: 0.68 }, aimed: { tu: 0.5, acc: 1.2 }, auto: { tu: 0.33, acc: 0.48, shots: 3 }, range: 26, hands: 2, cost: 36000, req: 'laser' },
   hlaser: { name: 'Schwerer Laser L9', short: 'S-Laser', icon: '🟥', dtype: 'laser', dmg: 85, pierce: 0.5, fx: 'laser', snap: { tu: 0.3, acc: 0.55 }, aimed: { tu: 0.6, acc: 0.95 }, range: 28, hands: 2, heavy: true, cost: 70000, req: 'hlaser' },
   ppistol: { name: 'Plasmapistole PZ-1', short: 'P-Pistole', icon: '🟢', dtype: 'plasma', dmg: 56, fx: 'plasma', snap: { tu: 0.16, acc: 0.72 }, aimed: { tu: 0.32, acc: 0.92 }, range: 20, mag: 20, reload: 0.12, ammo: { pz_cell: {} }, hands: 1, cost: 50000, req: 'plasma' },
-  plasma: { name: 'Plasmagewehr', short: 'Plasma', icon: '🟩', dtype: 'plasma', dmg: 82, fx: 'plasma', snap: { tu: 0.3, acc: 0.75 }, aimed: { tu: 0.6, acc: 1.25 }, auto: { tu: 0.36, acc: 0.55, shots: 3 }, range: 28, mag: 24, reload: 0.15, ammo: { pz_cell: {} }, hands: 2, cost: 90000, req: 'plasma' },
-  hplasma: { name: 'Schwerer Plasmawerfer', short: 'S-Plasma', icon: '☄', dtype: 'plasma', dmg: 118, fx: 'plasma', snap: { tu: 0.33, acc: 0.65 }, aimed: { tu: 0.6, acc: 1.1 }, auto: { tu: 0.4, acc: 0.5, shots: 3 }, range: 28, mag: 18, reload: 0.2, ammo: { pz_cell: {} }, hands: 2, heavy: true, cost: 160000, req: 'hplasma' },
+  plasma: { name: 'Plasmagewehr', short: 'Plasma', icon: '🟩', dtype: 'plasma', dmg: 82, fx: 'plasma', snap: { tu: 0.3, acc: 0.75 }, aimed: { tu: 0.6, acc: 1.25 }, auto: { tu: 0.36, acc: 0.55, shots: 3 }, range: 28, mag: 24, reload: 0.15, ammo: { pz_cell: {} }, hands: 2, cost: 75000, req: 'plasma' },
+  hplasma: { name: 'Schwerer Plasmawerfer', short: 'S-Plasma', icon: '☄', dtype: 'plasma', dmg: 118, fx: 'plasma', snap: { tu: 0.33, acc: 0.65 }, aimed: { tu: 0.6, acc: 1.1 }, auto: { tu: 0.4, acc: 0.5, shots: 3 }, range: 28, mag: 18, reload: 0.2, ammo: { pz_cell: {} }, hands: 2, heavy: true, cost: 135000, req: 'hplasma' },
   stunlauncher: { name: 'Schockwerfer SW-4', short: 'Schockw.', icon: '💫', dtype: 'stun', dmg: 90, radius: 2.0, fx: 'stun', snap: { tu: 0.35, acc: 0.6 }, aimed: { tu: 0.65, acc: 1.0 }, range: 24, mag: 1, reload: 0.2, ammo: { stunbomb: {} }, hands: 2, noReact: true, tile: true, cost: 60000, req: 'stuntech' },
   guided: { name: 'Leitwerfer LW-9', short: 'Leitwerfer', icon: '🛰', dtype: 'expl', dmg: 160, radius: 4.0, fx: 'rocket', snap: { tu: 0.6, acc: 1, guided: true }, range: 60, waypoints: 6, mag: 1, reload: 0.3, ammo: { rk_guided: {} }, hands: 2, heavy: true, noReact: true, tile: true, cost: 150000, req: 'guidance' },
   // Alien-Waffen
   a_pistol: { name: 'Plasmapistole', dmg: 38, fx: 'plasma', snap: { tu: 0.3, acc: 0.65 }, aimed: { tu: 0.55, acc: 0.85 }, range: 20 },
-  a_rifle: { name: 'Plasmagewehr', dmg: 56, fx: 'plasma', snap: { tu: 0.3, acc: 0.7 }, aimed: { tu: 0.6, acc: 1.0 }, auto: { tu: 0.36, acc: 0.5, shots: 3 }, range: 24 },
+  a_rifle: { name: 'Plasmagewehr', dmg: 52, fx: 'plasma', snap: { tu: 0.3, acc: 0.7 }, aimed: { tu: 0.6, acc: 1.0 }, auto: { tu: 0.36, acc: 0.5, shots: 3 }, range: 24 },
   a_beam: { name: 'Strahlemitter', dmg: 48, fx: 'beam', snap: { tu: 0.3, acc: 0.8 }, aimed: { tu: 0.5, acc: 1.0 }, range: 22 },
   a_heavy: { name: 'Hive-Kanone', dmg: 95, fx: 'plasma', snap: { tu: 0.3, acc: 0.7 }, aimed: { tu: 0.5, acc: 1.0 }, auto: { tu: 0.4, acc: 0.55, shots: 3 }, range: 26 },
   a_claw: { name: 'Klauen', dmg: 58, fx: 'melee', melee: true, snap: { tu: 0.25, acc: 1.1 }, range: 1.5 },
@@ -83,22 +83,27 @@ export const GRENADES = {
 
 export const ARMORS = {
   none: { name: 'Kampfanzug', armor: 0, hp: 0, color: 0x4f6a52, cost: 0, avail: true },
-  personal: { name: 'Legierungs-Panzerung', armor: 22, hp: 6, color: 0x3d4f6e, cost: 38000, req: 'alloys' },
-  power: { name: 'Exo-Rüstung', armor: 45, hp: 15, color: 0xb8c0cc, cost: 120000, req: 'powerarmor' },
+  personal: { name: 'Legierungs-Panzerung', armor: 22, hp: 6, color: 0x3d4f6e, cost: 30000, req: 'alloys' },
+  power: { name: 'Exo-Rüstung', armor: 45, hp: 15, color: 0xb8c0cc, cost: 100000, req: 'powerarmor' },
 };
 
+// ai (F2): Persönlichkeit der Gegner-KI je Art (js/alienai.js) – keine Kampfwerte. aggr Angriffslust 0–1, range bevorzugte
+// Kampfentfernung, cover Deckungsdrang, flank Flankenneigung, retreat Rückzug unter diesem LP-Anteil, reserve ZE-Reserve fürs
+// Reaktionsfeuer, pack Gruppenzusammenhalt, grenade Wurfneigung, civ Interesse an Zivilisten, spot Späherrolle, stalk Anschleichen,
+// leash Radius, in dem Wachen ihre Stellung halten. Vael: vorsichtiger Plänkler · Soldat: Flankierer · Krull: Sturmtruppe ·
+// Drohne: Späher/Störer auf Distanz · Bestie: Rudeljäger im Nahkampf · Kommandant: hält den Kern.
 export const ALIENS = {
-  vael: { name: 'Vael', hp: 30, armor: 4, tu: 54, acc: 46, react: 55, sight: 20, weapon: 'a_pistol', corpse: 'Vael-Leichnam', score: 10, model: 'vael', captive: 'Gefangener Vael' },
-  vael_s: { name: 'Vael-Soldat', hp: 40, armor: 8, tu: 56, acc: 48, react: 60, sight: 20, weapon: 'a_rifle', corpse: 'Vael-Leichnam', score: 15, model: 'vael', captive: 'Gefangener Vael' },
-  krull: { name: 'Krull', hp: 80, armor: 20, tu: 52, acc: 56, react: 50, sight: 20, weapon: 'a_rifle', corpse: 'Krull-Leichnam', score: 25, model: 'krull', captive: 'Gefangener Krull' },
-  drone: { name: 'Wächterdrohne', hp: 55, armor: 28, tu: 60, acc: 56, react: 70, sight: 22, weapon: 'a_beam', corpse: 'Drohnen-Wrack', score: 25, model: 'drone', flying: true, resist: { stun: 0, fire: 0.5 }, captive: null },
-  beast: { name: 'Klauenbestie', hp: 90, armor: 12, tu: 78, acc: 75, react: 40, sight: 18, weapon: 'a_claw', corpse: 'Bestien-Kadaver', score: 20, model: 'beast', resist: { fire: 1.25 }, captive: 'Gefangene Klauenbestie' },
-  hive: { name: 'Hive-Kommandant', hp: 300, armor: 34, tu: 60, acc: 62, react: 70, sight: 24, weapon: 'a_heavy', corpse: 'Hive-Gewebe', score: 200, model: 'hive', boss: true, resist: { stun: 0.5 }, captive: null },
+  vael: { name: 'Vael', hp: 30, armor: 4, tu: 54, acc: 42, react: 50, sight: 20, weapon: 'a_pistol', corpse: 'Vael-Leichnam', score: 10, model: 'vael', captive: 'Gefangener Vael', ai: { aggr: 0.4, range: 11, cover: 1.3, flank: 0.8, retreat: 0.5, reserve: 0.7, pack: 1.2, civ: 0.6 } },
+  vael_s: { name: 'Vael-Soldat', hp: 40, armor: 8, tu: 56, acc: 44, react: 54, sight: 20, weapon: 'a_rifle', corpse: 'Vael-Leichnam', score: 15, model: 'vael', captive: 'Gefangener Vael', ai: { aggr: 0.6, range: 10, cover: 1, flank: 1.3, retreat: 0.35, reserve: 0.5, pack: 1, grenade: 0.7, civ: 0.4 } },
+  krull: { name: 'Krull', hp: 80, armor: 20, tu: 52, acc: 56, react: 46, sight: 20, weapon: 'a_rifle', corpse: 'Krull-Leichnam', score: 25, model: 'krull', captive: 'Gefangener Krull', ai: { aggr: 0.85, range: 7, cover: 0.6, flank: 0.7, retreat: 0.15, reserve: 0.3, pack: 0.8, grenade: 0.9, civ: 0.3 } },
+  drone: { name: 'Wächterdrohne', hp: 55, armor: 22, tu: 60, acc: 56, react: 62, sight: 22, weapon: 'a_beam', corpse: 'Drohnen-Wrack', score: 25, model: 'drone', flying: true, resist: { stun: 0, fire: 0.5 }, captive: null, ai: { aggr: 0.6, range: 14, cover: 0, flank: 1.6, retreat: 0, reserve: 0.6, pack: 0.3, civ: 0.2, spot: 1 } },
+  beast: { name: 'Klauenbestie', hp: 80, armor: 12, tu: 78, acc: 75, react: 40, sight: 18, weapon: 'a_claw', corpse: 'Bestien-Kadaver', score: 20, model: 'beast', resist: { fire: 1.25 }, captive: 'Gefangene Klauenbestie', ai: { aggr: 1, range: 1, cover: 0.2, flank: 0.5, retreat: 0, reserve: 0, pack: 0.5, civ: 1, stalk: 1 } },
+  hive: { name: 'Hive-Kommandant', hp: 300, armor: 34, tu: 60, acc: 62, react: 70, sight: 24, weapon: 'a_heavy', corpse: 'Hive-Gewebe', score: 200, model: 'hive', boss: true, resist: { stun: 0.5 }, captive: null, ai: { aggr: 0.7, range: 12, cover: 0.5, flank: 0, retreat: 0, reserve: 0.6, pack: 0, civ: 0, leash: 3 } },
 };
 
 export const UFOS = {
   scout: { name: 'Späher', hp: 160, dmg: 14, speed: 0.0035, crew: [2, 3], roster: ['vael'], radius: 3, score: 40, detect: 0.6 },
-  fighter: { name: 'Jäger', hp: 420, dmg: 36, speed: 0.0045, crew: [4, 6], roster: ['vael', 'vael_s', 'drone'], radius: 4, score: 80, detect: 0.75 },
+  fighter: { name: 'Jäger', hp: 420, dmg: 36, speed: 0.0045, crew: [4, 5], roster: ['vael', 'vael_s', 'drone'], radius: 4, score: 80, detect: 0.75 },
   freighter: { name: 'Frachter', hp: 950, dmg: 60, speed: 0.003, crew: [6, 9], roster: ['vael_s', 'krull', 'drone'], radius: 5, score: 150, detect: 0.9 },
   battleship: { name: 'Schlachtschiff', hp: 2600, dmg: 140, speed: 0.005, crew: [9, 12], roster: ['krull', 'krull', 'drone', 'vael_s'], radius: 6, score: 400, detect: 1 },
 };
@@ -149,7 +154,7 @@ export const RESEARCH = [
   { id: 'verhoer_krull', name: 'Verhör: Krull', cost: 300, needs: ['Gefangener Krull'], desc: 'Die Kriegerkaste kennt die Sprengköpfe der Hive-Flotte: Bergungsprämien +20 %, das Hyperwellen-Relais für die Dekodierung entfällt (−200 WT). Voraussetzung für Lenkwaffen.' },
   { id: 'stuntech', name: 'Schockwerfer', cost: 400, needs: ['Plasmawaffe'], after: ['plasma', 'verhoer_vael'], desc: 'Kompakter Werfer für Betäubungsbomben. Schaltet Schockwerfer SW-4 und Schockbomben frei.' },
   { id: 'guidance', name: 'Lenkwaffen', cost: 600, needs: ['Zerium'], after: ['navigation', 'verhoer_krull'], desc: 'Zerium-Sprengkopf mit Wegpunktsteuerung. Schaltet den Leitwerfer LW-9 und Lenkraketen frei.' },
-  { id: 'hyperwave', name: 'Hyperwellen-Dekodierung', cost: 2400, needs: ['Hyperwellen-Relais'], waivedBy: 'verhoer_krull', waivedCut: 200, after: ['navigation', 'drone_tech'], desc: 'Wir können den Ursprung der Befehlssignale triangulieren: das Hive-Nest der Invasoren. Schaltet die finale Mission frei. Benötigt ein Hyperwellen-Relais aus einem Frachter oder Schlachtschiff.' },
+  { id: 'hyperwave', name: 'Hyperwellen-Dekodierung', cost: 3400, needs: ['Hyperwellen-Relais'], waivedBy: 'verhoer_krull', waivedCut: 200, after: ['navigation', 'drone_tech'], desc: 'Wir können den Ursprung der Befehlssignale triangulieren: das Hive-Nest der Invasoren. Schaltet die finale Mission frei. Benötigt ein Hyperwellen-Relais aus einem Frachter oder Schlachtschiff.' },
 ];
 
 export const FACILITIES = {

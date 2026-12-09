@@ -1,6 +1,11 @@
 // Rendering-Kern: WebGL2-Renderer, Post-Processing (Bloom, Tonemapping, GTAO) und
 // Super-Resolution-Upscaling: temporal (DLSS-2/FSR-2-artig, Jitter + History) oder
 // räumlich (FSR-1-artig) – jeweils mit dynamischer Auflösung.
+//
+// Grafik-API (F4): Ist globalThis.__aegisGpu gesetzt (js/gfxboot.js → js/gpu/boot-gpu.js), nutzt die Engine den dort
+// angelegten WebGPURenderer und die TSL-Pipeline js/gpu/pipeline.js (Engine.initGpu, configurePipelineGpu). Alles
+// andere – Jitter, dynamische Auflösung, Energiesparen, Schattenverwaltung – ist für beide Backends derselbe Code.
+// Ohne __aegisGpu läuft unverändert der WebGL2-Pfad (EffectComposer).
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -547,7 +552,9 @@ export class Engine {
   constructor(container, settings) {
     this.container = container;
     this.settings = settings;
-    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+    const gpu = globalThis.__aegisGpu || null;
+    this.api = gpu ? 'webgpu' : 'webgl2';
+    this.renderer = gpu ? gpu.renderer : new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     this.renderer.setPixelRatio(1);
     this.mobile = isTouchDevice() && Math.min(screen.width, screen.height) < 900;
     this.renderer.toneMapping = THREE.AgXToneMapping;
@@ -561,35 +568,10 @@ export class Engine {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
 
-    const rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: 4 });
-    this.composer = new EffectComposer(this.renderer, rt);
-    this.renderPass = new RenderPass(this.scene, this.camera);
-    this.tsrScene = new TSRScenePass();
-    this.tsrScene.scene = this.scene; this.tsrScene.camera = this.camera;
-    // Bloom: nur HDR-Spitzen (> 1.0, weiches Knie) – Emissionen/Spitzlichter, keine hellen Wände
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.8, 0.45, 1.0);
-    this.bloom.highPassUniforms.smoothWidth.value = 0.5;
-    this.bloom.materialHighPassFilter.fragmentShader = BLOOM_HIGHPASS_FRAG;
-    this.bloom.materialHighPassFilter.needsUpdate = true;
-    this.output = new GradedOutputPass();
-    this.superRes = new ShaderPass(SuperResShader);
-    this.tsr = new TSRResolvePass();
-    this.tsr.depthTexture = this.tsrScene.rt.depthTexture;
-    this.composer.addPass(this.renderPass);
-    this.composer.addPass(this.tsrScene);
-    this.composer.addPass(this.bloom);
-    this.composer.addPass(this.output);
-    this.composer.addPass(this.superRes);
-    this.composer.addPass(this.tsr);
-    this.ao = null; // GTAO wird erst bei Bedarf erzeugt
-    this.aoActive = false;
-    this.ssr = null; // Spiegelungen (SSR) werden erst bei Bedarf erzeugt
-    this.ssrActive = false;
-    this._shadowKey = '';
-    this._shadowVer = 0;
+    if (gpu) this.initGpu(gpu); else this.initGl();
 
     // TSR-Zustand
-    this.tsrSupported = this.probeTSR();
+    this.tsrSupported = gpu ? true : this.probeTSR();
     this.tsrFailed = false;
     this.method = 'spatial';
     this._jitterIndex = 0;
@@ -638,6 +620,54 @@ export class Engine {
     this.resize();
   }
 
+  // WebGPU: TSL-Pipeline + Fassade mit denselben Feldnamen wie die GLSL-Pässe, damit applySettings(), beginJitter(),
+  // setMode() und resize() ohne Fallunterscheidung dieselben `.value`-Zuweisungen benutzen.
+  initGpu(gpu) {
+    const p = this.gpu = new gpu.Pipeline(this.renderer);
+    this.gpuRuntime = gpu;
+    this._gpuErrors = 0; this._gpuFrames = 0; this._gpuPending = 0;
+    this.composer = null;
+    this.renderPass = { scene: this.scene, camera: this.camera, enabled: false };
+    this.tsrScene = { scene: this.scene, camera: this.camera, enabled: false, rt: { width: 2, height: 2 } };
+    this.bloom = { enabled: true };
+    this.output = { exposureScale: 1 };
+    this.superRes = { enabled: false, uniforms: p.finalU };
+    this.tsr = { enabled: false, depthTexture: null, finalMat: { uniforms: p.finalU }, resolveMat: { uniforms: p.tsrU }, setOutputSize() {} };
+    this.ao = null; this.aoActive = false;
+    this.ssr = null; this.ssrActive = false;
+    this._shadowKey = '';
+    this._shadowVer = 0;
+  }
+
+  initGl() {
+    const rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: 4 });
+    this.composer = new EffectComposer(this.renderer, rt);
+    this.renderPass = new RenderPass(this.scene, this.camera);
+    this.tsrScene = new TSRScenePass();
+    this.tsrScene.scene = this.scene; this.tsrScene.camera = this.camera;
+    // Bloom: nur HDR-Spitzen (> 1.0, weiches Knie) – Emissionen/Spitzlichter, keine hellen Wände
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.8, 0.45, 1.0);
+    this.bloom.highPassUniforms.smoothWidth.value = 0.5;
+    this.bloom.materialHighPassFilter.fragmentShader = BLOOM_HIGHPASS_FRAG;
+    this.bloom.materialHighPassFilter.needsUpdate = true;
+    this.output = new GradedOutputPass();
+    this.superRes = new ShaderPass(SuperResShader);
+    this.tsr = new TSRResolvePass();
+    this.tsr.depthTexture = this.tsrScene.rt.depthTexture;
+    this.composer.addPass(this.renderPass);
+    this.composer.addPass(this.tsrScene);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(this.output);
+    this.composer.addPass(this.superRes);
+    this.composer.addPass(this.tsr);
+    this.ao = null; // GTAO wird erst bei Bedarf erzeugt
+    this.aoActive = false;
+    this.ssr = null; // Spiegelungen (SSR) werden erst bei Bedarf erzeugt
+    this.ssrActive = false;
+    this._shadowKey = '';
+    this._shadowVer = 0;
+  }
+
   // Prüft, ob Float-Renderziele mit Tiefentextur verfügbar sind (sonst räumlicher Fallback)
   probeTSR() {
     try {
@@ -665,7 +695,7 @@ export class Engine {
   // Anzeigename des aktiven Verfahrens (für Leistungsanzeige/Einstellungen)
   get methodLabel() {
     const fb = (this.settings.upscaler || 'temporal') === 'temporal' && this.method !== 'temporal' ? ' (Fallback)' : '';
-    return (UPSCALERS[this.method] || UPSCALERS.spatial).short + fb + (this.aoActive ? ` · AO ${this.settings.ao === 'high' ? 'hoch' : 'niedrig'}` : '') + (this.ssrActive ? ' · SSR' : '');
+    return (this.gpu ? 'WebGPU · ' : '') + (UPSCALERS[this.method] || UPSCALERS.spatial).short + fb + (this.aoActive ? ` · AO ${this.settings.ao === 'high' ? 'hoch' : 'niedrig'}` : '') + (this.ssrActive ? ' · SSR' : '');
   }
 
   applySettings() {
@@ -698,8 +728,28 @@ export class Engine {
     this.wake();
   }
 
+  // WebGPU-Gegenstück zu configurePipeline(): gleiche Entscheidungen, der Knotengraph wird in js/gpu/pipeline.js gebaut
+  configurePipelineGpu() {
+    const s = this.settings, m = this.active;
+    const method = (s.upscaler || 'temporal') === 'temporal' && !this.tsrFailed ? 'temporal' : 'spatial';
+    if (method !== this.method) { this.method = method; this.resetHistory(); }
+    const ssrActive = !!m && m.ssr === true && s.ssr === true && !this.mobile;
+    const wants = !!m && (m.ao === true || (m.ao !== false && Array.isArray(m.units)));
+    const level = s.ao === 'high' || s.ao === 'low' ? s.ao : 'off';
+    const aoActive = wants && level !== 'off';
+    if (ssrActive !== this.ssrActive || aoActive !== this.aoActive) this.resetHistory();
+    this.ssrActive = ssrActive; this.aoActive = aoActive;
+    this.gpu.configure({
+      scene: m ? m.scene : this.scene, camera: m ? m.camera : this.camera,
+      temporal: method === 'temporal', ao: aoActive ? level : 'off', ssr: ssrActive,
+      ssrOpacity: m?.ssrOpacity, ssrMaxDistance: m?.ssrMaxDistance, ssrThickness: m?.ssrThickness,
+      bloom: !!s.bloom, toneMapping: this.renderer.toneMapping,
+    });
+  }
+
   // Wählt temporalen oder räumlichen Weg und schaltet AO je nach Szene/Einstellung
   configurePipeline() {
+    if (this.gpu) { this.configurePipelineGpu(); return; }
     const s = this.settings;
     const temporal = (s.upscaler || 'temporal') === 'temporal' && this.tsrSupported && !this.tsrFailed;
     const method = temporal ? 'temporal' : 'spatial';
@@ -787,7 +837,8 @@ export class Engine {
   // Schattenqualität: off | pcf (weich, PCFSoft) | vsm (sehr weich) | pcss (Kontaktschatten, nur Desktop)
   get shadowFilter() {
     let f = this.settings.shadowFilter || 'pcf';
-    if (f === 'pcss' && (this.mobile || !PCSS_AVAILABLE)) f = 'pcf';
+    // WebGL2: PCSS als Shader-Chunk-Patch; WebGPU: Schattenfilter-Knoten (js/gpu/materials.js pcssShadowFilter)
+    if (f === 'pcss' && (this.mobile || !(PCSS_AVAILABLE || this.gpu))) f = 'pcf';
     return ['off', 'pcf', 'vsm', 'pcss'].includes(f) ? f : 'pcf';
   }
 
@@ -814,10 +865,15 @@ export class Engine {
   // Modi rufen das nicht selbst auf: setMode() und applySettings() erledigen es für die aktive Szene.
   refreshMaterials(root) {
     const seen = new Set();
+    if (this.gpu && root.isScene) this.gpuRuntime.resetShadowNodes(this.renderer, root, this.active?.scene === root ? this.active.camera : this.camera);
     this.applyShadowParams(root);
     root.traverse((o) => {
       const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : null;
-      if (mats) for (const m of mats) if (m && !seen.has(m)) { seen.add(m); m.needsUpdate = true; }
+      if (mats) for (const m of mats) if (m && !seen.has(m)) {
+        seen.add(m); m.needsUpdate = true;
+        // WebGPU: three übersetzt nur neu, wenn sich der Programm-Schlüssel ändert → Schattenstand in den Schlüssel
+        if (this.gpu) m.aegisShadowKey = 's' + this._shadowVer;
+      }
     });
     root.userData.__shadowVer = this._shadowVer;
   }
@@ -825,8 +881,10 @@ export class Engine {
   // Schattenparameter je Filtertyp (VSM: Weichzeichnungsradius; light.userData.vsmRadius überschreibt)
   applyShadowParams(root) {
     const vsm = this.renderer.shadowMap.type === THREE.VSMShadowMap;
+    const pcss = this.gpu && this.shadowFilter === 'pcss' ? this.gpuRuntime.materials.pcssShadowFilter : null;
     root.traverse((o) => {
       if (!(o.isLight && o.shadow && o.castShadow)) return;
+      if (this.gpu) o.shadow.filterNode = pcss; // WebGPU: Kontaktschatten je Licht als Filterknoten
       if (o.userData.__shadowRadius0 === undefined) o.userData.__shadowRadius0 = o.shadow.radius;
       if (vsm) { o.shadow.radius = o.userData.vsmRadius ?? 3; o.shadow.blurSamples = 10; }
       else o.shadow.radius = o.userData.__shadowRadius0;
@@ -853,10 +911,17 @@ export class Engine {
     this.renderer.setSize(w, h, true);
     const scale = this.internalScale;
     // Interne Renderauflösung niedriger, finaler Pass skaliert auf volle Ausgabeauflösung hoch
-    this.composer.setPixelRatio(dpr * scale);
-    this.composer.setSize(w, h);
-    this.internalW = this.composer.renderTarget1.width | 0;
-    this.internalH = this.composer.renderTarget1.height | 0;
+    if (this.gpu) {
+      this.internalW = Math.max(1, Math.floor(w * dpr * scale));
+      this.internalH = Math.max(1, Math.floor(h * dpr * scale));
+      this.tsrScene.rt.width = this.internalW; this.tsrScene.rt.height = this.internalH;
+      this.gpu.setSize(this.internalW, this.internalH, this.outW, this.outH);
+    } else {
+      this.composer.setPixelRatio(dpr * scale);
+      this.composer.setSize(w, h);
+      this.internalW = this.composer.renderTarget1.width | 0;
+      this.internalH = this.composer.renderTarget1.height | 0;
+    }
     this.superRes.uniforms.srcSize.value.set(this.internalW, this.internalH);
     this.superRes.uniforms.enabled.value = scale < 0.999 ? 1.0 : 0.0;
     // History liegt in Ausgabeauflösung – dynamische Auflösung verwirft sie daher nicht
@@ -989,6 +1054,7 @@ export class Engine {
     this.superRes.uniforms.time.value = this.time % 100;
     this.tsr.finalMat.uniforms.time.value = this.time % 100;
     const temporal = this.method === 'temporal' && !!this.active.camera;
+    if (this.gpu) { this.renderFrameGpu(temporal); return; }
     if (!temporal) { this.composer.render(dt); return; }
     try {
       this.beginJitter();
@@ -1001,6 +1067,29 @@ export class Engine {
     this.endJitter();
     this._historyValid = true;
     if (++this._tsrFrames === 3 && !this.checkTSRHealth()) this.tsrFallback();
+  }
+
+  // WebGPU: Stufe A/B aus js/gpu/pipeline.js. Ein Ausnahmefehler beim Zeichnen ist hier nicht behebbar
+  // (kein zweiter Kontext auf derselben Zeichenfläche) → Rückfall: Seite lädt in WebGL2 neu (AegisGfx.fail).
+  renderFrameGpu(temporal) {
+    this.gpu.exposure.value = this.output.exposureScale; // renderer.toneMappingExposure wendet der Tonemapping-Knoten selbst an
+    try {
+      this.gpuRuntime.materials.syncFrame();
+      if (temporal) this.beginJitter();
+      this.gpu.render(temporal);
+    } catch (e) {
+      this.endJitter();
+      console.error('AEGIS: WebGPU-Renderfehler', e);
+      if (++this._gpuErrors >= 3 || !this._gpuFrames) { this.paused = true; globalThis.AegisGfx?.fail('Renderfehler: ' + (e?.message || e)); }
+      return;
+    }
+    this.endJitter();
+    if (temporal) this._historyValid = true;
+    this._gpuFrames++;
+    // Gegendruck: merken, bis die GPU dieses Bild abgearbeitet hat (siehe tick())
+    this._gpuPending++;
+    const done = () => { this._gpuPending = Math.max(0, this._gpuPending - 1); };
+    this.gpuRuntime.device.queue.onSubmittedWorkDone().then(done, done);
   }
 
   // ---------------------------------------------------------------------------
@@ -1110,6 +1199,10 @@ export class Engine {
   tick(now) {
     if (this._last == null) this._last = now - 1000 / 60;
     if (this.paused) { this._last = now; this.powerState = 'paused'; this._nextDue = 0; return; }
+    // WebGPU: Befehle werden asynchron abgearbeitet. Ist die GPU langsamer als die Bildwiederholrate, würden sich sonst
+    // Bilder stauen (wachsende Latenz, und die dynamische Auflösung sähe weiterhin „schnelle“ Bilder). Höchstens zwei
+    // Bilder gleichzeitig unterwegs – dt läuft weiter auf, die Messung zeigt damit den echten Durchsatz.
+    if (this.gpu && this._gpuPending >= 2) return;
     this.pollPadActivity(now);
     if (!this.sceneCalm(now)) { this._calmSince = now; this._stillFrames = 0; }
     const state = now - this._calmSince < CALM_HOLD_MS ? 'full' : this._stillFrames >= this.stillFramesNeeded() ? 'still' : 'idle';
@@ -1138,6 +1231,8 @@ export class Engine {
     this.onFrame?.(dt);
     if (!this.active) return;
     this.active.update?.(dt);
+    // Kopf-los-Modus (Spieltest-Bot, tools/playbot): Spiellogik und Animationen laufen, es wird nichts gezeichnet. Standard: aus.
+    if (this.headless) return;
     this.checkCamera();
     if (this._camMoved) this._stillFrames = 0;
     // Standbild fertig und Kamera unverändert: nichts neu zeichnen (Canvas behält das letzte Bild)

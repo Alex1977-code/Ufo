@@ -4,12 +4,14 @@ import * as THREE from 'three';
 import { generateMap, WALLS } from './tacmap.js';
 import { TILE, propParts, patchFog, fogUniforms, makeSoldier, makeAlien, makeCivilian, makeTransport, textures, FACADES, atlasTile, makeRoof, releaseTextures, makeWater } from './models.js';
 import { canvasTexture } from './engine.js';
+import { Vegetation } from './vegetation.js';
 import { applyEnvironment, createSunWithCSM } from './environment.js';
 import { getHeroCarKit } from './herocar.js';
 import { getHeavyVehicleKit } from './heavyvehicles.js';
 import { loadCharacterLibrary, makeCharacter } from './characters.js';
 import { FIG_CIV, FIG_BASES, figuresMode, soldierFigureOpts } from './figures.js';
 import { recordKill, wreckRowCell, clearRowWreck } from './tacrules.js';
+import { AlienAI } from './alienai.js';
 import { makeTransport as makeKondor, animateCraft, setHatch } from './craftmodels.js';
 import { WEAPONS, ARMORS, ALIENS, ITEMS, BELT_SLOTS, RANKS, effWeapon, ammoFits, ammoList, defaultLoad, isInstantItem } from './data.js';
 import { Game, alienCount, missionRewards } from './game.js';
@@ -55,6 +57,7 @@ class PropSet {
       if (p.atlas) { geo = geo.clone(); geo.setAttribute('aTile', new THREE.InstancedBufferAttribute(new Float32Array(count * 2), 2)); }
       const m = new THREE.InstancedMesh(geo, p.mat, count);
       m.castShadow = shadows && p.shadow !== false; m.receiveShadow = true;
+      if (p.depth) { m.customDepthMaterial = p.depth; m.userData.noAO = true; } // F6: Laub-Cards – Schatten mit Alpha-Test, nicht im AO-Durchlauf
       m.count = 0; m.frustumCulled = false;
       m.userData.bit = p.bit || 0;
       scene.add(m);
@@ -245,6 +248,7 @@ function loadGroundPBR(size) {
 // Höhen-Blend über die Albedo-Helligkeit), Farbe der Canvas-Textur wird mit (Detail / Mittelwert) moduliert, Normal- und Rauheitskarte
 // aus dem Array. Ohne geladene Texturen (Define fehlt) bleibt das Material wie bisher.
 function groundPBRMaterial(mat, uni) {
+  if (globalThis.__aegisGpu) return globalThis.__aegisGpu.materials.groundPBR(mat, uni); // WebGPU (F4): TSL-Fassung
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uni);
     sh.vertexShader = sh.vertexShader
@@ -705,40 +709,9 @@ export class Tactical {
       this.groundPBR = 'pbr';
       this.engine.resetHistory?.(); this.engine.invalidate?.();
     });
-    // Grasbüschel als Detail
-    const tufts = [];
-    for (let y = 0; y < m.H; y++) for (let x = 0; x < m.W; x++) { const c = m.at(x, y); if (['grass', 'field', 'field2', 'graveyard'].includes(c.floor) && !c.wall) tufts.push([x, y, c.floor === 'field2']); if (c.floor === 'crops' && !c.wall) for (let k = 0; k < 2; k++) tufts.push([x, y, 'crop']); }
-    const per = 5, count = Math.min(7000, tufts.length * per);
-    if (count) {
-      const geo = new THREE.ConeGeometry(0.07, 0.45, 3).translate(0, 0.22, 0);
-      const mat = patchFog(new THREE.MeshStandardMaterial({ color: 0x6d8f3a, roughness: 1 }));
-      const inst = new THREE.InstancedMesh(geo, mat, count);
-      const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), col = new THREE.Color();
-      let k = 0;
-      for (const [x, y, wheat] of tufts) for (let j = 0; j < per && k < count; j++, k++) {
-        const p = this.cellPos(x, y);
-        pos.set(p.x + randRange(-0.95, 0.95), 0, p.z + randRange(-0.95, 0.95));
-        q.setFromEuler(new THREE.Euler(randRange(-0.3, 0.3), rand() * 6, randRange(-0.3, 0.3)));
-        const crop = wheat === 'crop';
-        sc.set(crop ? 1.6 : 1, crop ? randRange(2.4, 3.2) : wheat ? randRange(1.6, 2.2) : randRange(0.6, 1.6), crop ? 1.6 : 1);
-        inst.setMatrixAt(k, mtx.compose(pos, q, sc));
-        inst.setColorAt(k, crop ? col.setHSL(0.2 + rand() * 0.06, 0.55, 0.3 + rand() * 0.15) : wheat ? col.setHSL(0.12 + rand() * 0.03, 0.6, 0.45 + rand() * 0.12) : col.setHSL(0.22 + rand() * 0.06, 0.5, 0.25 + rand() * 0.15));
-      }
-      this.scene.add(inst);
-    }
-    // Weinreben: Laubwand entlang der Reihe (je Feld zwei Ballen + Pfahl), ein InstancedMesh
-    const vines = [];
-    for (let y = 0; y < m.H; y++) for (let x = 0; x < m.W; x++) { const c = m.at(x, y); if (c.floor === 'vineyard' && !c.wall) vines.push([x, y]); }
-    if (vines.length) {
-      const g = new THREE.IcosahedronGeometry(0.5, 1).scale(1.0, 0.85, 0.42).translate(0, 0.95, 0);
-      const vm = patchFog(new THREE.MeshStandardMaterial({ map: textures().leaf, color: 0x9ab87a, roughness: 0.9 }));
-      const inst = new THREE.InstancedMesh(g, vm, vines.length * 2);
-      const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
-      let k = 0;
-      for (const [x, y] of vines) for (const o of [-0.5, 0.5]) { const p = this.cellPos(x, y); inst.setMatrixAt(k++, mtx.compose(pos.set(p.x + o + randRange(-0.1, 0.1), 0, p.z), q.setFromAxisAngle(Y, randRange(-0.15, 0.15)), sc.set(randRange(0.95, 1.15), randRange(0.85, 1.15), 1))); }
-      inst.castShadow = this.engine.settings.shadows !== 'off'; inst.receiveShadow = true;
-      this.scene.add(inst);
-    }
+    // F6: Gras, Feldfrüchte, Reben, Wiesenblumen, Bodendetails und Kartenrand (vegetation.js)
+    this.veg = new Vegetation(this);
+    this.veg.buildGround();
   }
 
   buildProps() {
@@ -885,7 +858,7 @@ export class Tactical {
         const tree = TREE.has(t), j = tree ? 0.3 : 0.15, sc = randRange(0.85, 1.15);
         M4(p.x + randRange(-j, j), p.z + randRange(-j, j), (rr == null ? 0 : -rr * T2) + rand() * 6.28, sc, sc * (tree ? randRange(0.9, 1.15) : 1), sc);
         const fol = col(FOL[vr]).multiplyScalar(randRange(0.9, 1.05));
-        put(c, t, t, null, t === 'bush' ? [fol] : t === 'birch' || t === 'oak' || t === 'palm' ? [null, fol] : t === 'rockpile' ? [col(PAL.rockpile[vr])] : null);
+        put(c, t, this.veg.propKey(t, vr), null, t === 'bush' ? [fol] : t === 'birch' || t === 'oak' || t === 'palm' ? [null, fol] : t === 'rockpile' ? [col(PAL.rockpile[vr])] : null);
         return;
       }
       // Einzelobjekte: Drehung aus rot (sonst zufällige Vierteldrehung) + leichte Zufallsdrehung
@@ -944,7 +917,7 @@ export class Tactical {
       if (t === 'hay' && rand() < 0.4) v = 'hay:stack';
       if (t === 'log') rot = (c.wall.vert ? T2 : 0) + randRange(-0.25, 0.25);
       if (t === 'tree' || t === 'pine') colors = [null, new THREE.Color().setHSL(0.25 + rand() * 0.08, 0.5, 0.6 + rand() * 0.3), new THREE.Color().setHSL(0.25 + rand() * 0.08, 0.5, 0.6 + rand() * 0.3), new THREE.Color(1, 1, 1)];
-      if (t === 'tree' || t === 'pine') pos.x += randRange(-0.3, 0.3), pos.z += randRange(-0.3, 0.3);
+      if (t === 'tree' || t === 'pine') pos.x += randRange(-0.3, 0.3), pos.z += randRange(-0.3, 0.3), v = this.veg.propKey(t, Number.isInteger(c.wall.variant) ? c.wall.variant : x * 7 + y * 13);
       if (!colors && parts[v].some((pp) => pp.tint)) { const tc = new THREE.Color(choice(DECO_TINT.rug)).lerp(white, 0.35); colors = parts[v].map((pp) => (pp.tint ? tc : null)); }
       q.setFromAxisAngle(Y, rot);
       s.set(scl, t === 'tree' || t === 'pine' ? scl * randRange(0.9, 1.25) : scl, scl);
@@ -956,7 +929,7 @@ export class Tactical {
     for (const e of plan) if (e.alias != null) (counts[e.t] ||= {}); // nur Alias-Felder (Kopf fehlt nie, aber sicher ist sicher)
     for (const [t, vs] of Object.entries(counts)) {
       const sets = {};
-      for (const [v, n] of Object.entries(vs)) sets[v] = v.startsWith('hero:') ? this.makeHeroSet(v.slice(5), n, shadows) : new PropSet(this.scene, parts[v], n, shadows);
+      for (const [v, n] of Object.entries(vs)) sets[v] = v.startsWith('hero:') ? this.makeHeroSet(v.slice(5), n, shadows) : this.veg.isKey(v) ? this.veg.makeSet(v, n, shadows) : new PropSet(this.scene, parts[v], n, shadows);
       this.props[t] = new VariantSet(sets);
     }
     const links = {};
@@ -1151,7 +1124,7 @@ export class Tactical {
     const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
     for (const [t, list] of Object.entries(items)) {
       const pp = parts['deco:' + t]; if (!pp) continue;
-      const meshes = pp.map((p) => { const im = new THREE.InstancedMesh(p.geo, p.mat, list.length); im.castShadow = shadows && p.shadow !== false; im.receiveShadow = true; this.scene.add(im); return im; });
+      const meshes = pp.map((p) => { const im = new THREE.InstancedMesh(p.geo, p.mat, list.length); im.castShadow = shadows && p.shadow !== false; im.receiveShadow = true; if (p.depth) { im.customDepthMaterial = p.depth; im.userData.noAO = true; } this.scene.add(im); return im; });
       list.forEach((d, i) => {
         const p = this.cellPos(d.x, d.y);
         mtx.compose(pos.set(p.x + d.ox, 0, p.z + d.oz), q.setFromAxisAngle(Y, d.rot), sc.setScalar(d.s));
@@ -1580,8 +1553,10 @@ export class Tactical {
     }
     return { dist, prev };
   }
-  // Für die Wegplanung des Spielers zählen nur Einheiten, die er sehen kann
+  // Für die Wegplanung zählen nur Einheiten, von denen die Partei weiß: der Spieler sieht sie, die Aliens kennen sie aus dem
+  // KI-Gedächtnis (eigene Aliens immer). Sonst verriete die Wegsuche ungesehene Einheiten; moveUnit hält vor ihnen an.
   knownBlocker(u, o) {
+    if (u.team === 'alien') return o.team === 'alien' || !!this.ai?.knows(o);
     if (u.team !== 'player') return true;
     if (o.team === 'player') return true;
     if (o.team === 'alien') return this.isVisibleAlien(o);
@@ -1725,7 +1700,7 @@ export class Tactical {
       const diag = step.x !== u.x && step.y !== u.y;
       const cost = diag ? 6 : 4;
       if (!this.hasTu(u, cost)) break;
-      if (this.unitAt(step.x, step.y)) { if (u.team === 'player') toast('Weg blockiert – unbekannter Kontakt!', 'warn', 1800); this.updateVisibility(); break; }
+      if (this.unitAt(step.x, step.y)) { if (u.team === 'player') toast('Weg blockiert – unbekannter Kontakt!', 'warn', 1800); else if (u.team === 'alien') this.aiNote('bump', this.unitAt(step.x, step.y)); this.updateVisibility(); break; }
       this.spendTu(u, cost);
       this.occ[u.y * this.W + u.x] = -1;
       const from = this.cellPos(u.x, u.y), to = this.cellPos(step.x, step.y);
@@ -1763,6 +1738,7 @@ export class Tactical {
         }
       }
       if (u.team === 'player') {
+        this.aiNote('observe', u);
         const spotted = this.updateVisibility();
         if (spotted.length && !opts.noStop) {
           this.camT.x = spotted[0].obj.position.x; this.camT.z = spotted[0].obj.position.z;
@@ -1832,6 +1808,7 @@ export class Tactical {
     const wasBusy = this.busy; this.busy = true;
     this.spendTu(u, cost);
     this.faceTo(u, t.x, t.y);
+    if (u.team === 'player') this.aiNote('hear', u);
     this.figAim(u, t);
     const showShot = u.team === 'player' || t.team === 'player' || (u.team === 'alien' && this.isVisibleAlien(u)) || !!this.vis[t.y * this.W + t.x];
     if (u.team === 'alien' && showShot) { u.revealed = true; u.obj.visible = true; this.updateAlienBadges(); }
@@ -2568,6 +2545,7 @@ export class Tactical {
     for (let i = 0; i < 40; i++) this.emit(pos, hot(), 0, (stun ? 2.5 : 4) + rand() * radius * 1.5, 0.7 + rand() * 0.4);
     if (!stun) for (let i = 0; i < 25; i++) this.emit(pos, new THREE.Color(0.25, 0.23, 0.22), 0, 2 + rand() * 2, 2 + rand(), false, true);
     if (!stun) this.scorch(cx, cy, radius * 0.8);
+    this.aiNote('noise', cx, cy);
     const R = Math.ceil(radius), chained = [];
     for (let y = cy - R; y <= cy + R; y++) for (let x = cx - R; x <= cx + R; x++) {
       if (!this.inb(x, y)) continue;
@@ -2830,142 +2808,41 @@ export class Tactical {
     this.refreshUi();
   }
 
+  // ======================= Alien-Zug (F2) =======================
+  // Die Entscheidungen trifft js/alienai.js (faire taktische KI, Stufe engine.settings.aiLevel 0–3); hier werden nur die
+  // gewählten Aktionen mit den vorhandenen Funktionen ausgeführt.
+  alienBrain() {
+    if (!this.ai) this.ai = new AlienAI(this, { level: this.engine.settings.aiLevel });
+    return this.ai;
+  }
+  // Hooks fürs KI-Gedächtnis: 'observe' (Soldat bewegt sich), 'hear' (Schuss), 'noise' (Explosion)
+  aiNote(kind, a, b) { if (!this.ended && !this.disposed) this.alienBrain()[kind](a, b); }
+
   async alienTurn() {
     this.busy = true;
-    const aliens = this.units.filter((u) => u.team === 'alien' && u.alive);
+    const ai = this.alienBrain();
+    ai.setLevel(this.engine.settings.aiLevel);
+    ai.beginTurn();
+    const aliens = ai.order(this.units.filter((u) => u.team === 'alien' && u.alive));
     for (const a of aliens) {
       if (this.ended) break;
       if (!a.alive) continue;
-      await this.alienAct(a);
+      await this.alienAct(a, ai);
       if (this.ended) break;
       await sleep(a.obj.visible ? 250 : 10);
     }
     this.busy = !!this.ended;
   }
 
-  alienTargets(a) {
-    return this.units.filter((t) => t.alive && !t.evac && (t.team === 'player' || (t.team === 'civ' && this.opts.site.kind === 'terror')) && this.canSee(a, t.x, t.y));
-  }
-
-  async alienAct(a) {
-    const w = WEAPONS[a.weapon];
-    let guard = 0, shots = 0;
-    // steht das Alien im Feuer: zuerst auf das nächste nicht brennende Feld (W1 4.11)
-    if (this.fireCells[a.y * this.W + a.x]) {
-      const budget = Math.max(0, a.tu - this.modeCost(a, 'snap'));
-      const { dist, prev } = this.dijkstra(a, budget);
-      let best = -1, bd = Infinity;
-      for (let i = 0; i < this.N; i++) if (dist[i] > 0 && dist[i] < bd && !this.fireCells[i] && this.occ[i] < 0) { bd = dist[i]; best = i; }
-      if (best >= 0) await this.moveUnit(a, this.buildPath(prev, best % this.W, (best / this.W) | 0), { noStop: true });
-      if (!a.alive || this.ended) return;
+  async alienAct(a, ai = this.alienBrain()) {
+    for (let n = 0; n < 14 && a.alive && !this.ended; n++) {
+      const act = ai.next(a);
+      if (!act) break;
+      if (act.type === 'move') await this.moveUnit(a, act.path, { noStop: true });
+      else if (act.type === 'fire') await this.fire(a, act.target, act.mode);
+      else if (act.type === 'grenade') await this.throwGrenade(a, act.x, act.y);
+      else if (act.type === 'kneel') { if (!a.kneel && this.hasTu(a, KNEEL_TU)) { this.spendTu(a, KNEEL_TU); a.kneel = true; } }
     }
-    const maxShots = a.boss ? 3 : this.turn === 1 ? 1 : 2;
-    while (a.alive && !this.ended && guard++ < 8 && shots < maxShots) {
-      let targets = this.alienTargets(a);
-      const soldiersSeen = targets.filter((t) => t.team === 'player');
-      if (soldiersSeen.length) targets = soldiersSeen;
-      if (targets.length) {
-        if (w.melee) {
-          const t = targets.sort((p, q) => this.dist(a, p) - this.dist(a, q))[0];
-          if (this.dist(a, t) < 1.6) {
-            if (!this.hasTu(a, this.modeCost(a, 'snap'))) return;
-            await this.fire(a, t, 'snap'); shots++;
-            continue;
-          }
-          const moved = await this.moveToward(a, t, 0);
-          if (!moved) return;
-          continue;
-        }
-        // Granate gegen Gruppen
-        if (a.grenades > 0 && this.hasTu(a, this.modeCost(a, 'grenade'))) {
-          const gr = ITEMS[a.grenadeKind || 'alien'].radius + 0.6;
-          const t = targets.find((tt) => this.units.filter((o) => o.alive && o.team === 'player' && this.dist(o, tt) < 2.5).length >= 2 && this.dist(a, tt) < 12
-            && !this.units.some((o) => o.alive && o.team === 'alien' && this.dist(o, tt) < gr));
-          if (t && rand() < 0.6) { await this.throwGrenade(a, t.x, t.y); shots++; continue; }
-        }
-        let best = null, bs = -1, bm = 'snap';
-        for (const t of targets) for (const mode of ['aimed', 'snap', 'auto']) {
-          if (!w[mode] || !this.hasTu(a, this.modeCost(a, mode))) continue;
-          const c = this.hitChance(a, t, mode) * (w[mode].shots || 1) * (mode === 'aimed' ? 0.95 : 1);
-          const score = c * (1.4 - t.hp / t.maxHp) * (t.team === 'player' ? 1.5 : 1);
-          if (score > bs) { bs = score; best = t; bm = mode; }
-        }
-        if (!best) {
-          return; // keine Zeiteinheiten mehr für Schüsse
-        }
-        if (this.hitChance(a, best, bm) < 0.3 && a.tu > this.modeCost(a, 'snap') + 12) {
-          const moved = await this.repositionToShoot(a, best);
-          if (moved) continue;
-        }
-        await this.fire(a, best, bm); shots += bm === 'auto' ? 2 : 1;
-        continue;
-      }
-      // Kein Ziel sichtbar: suchen / patrouillieren
-      const known = this.units.filter((t) => t.alive && !t.evac && t.team === 'player');
-      const hunt = this.turn >= 4 || a.spec === 'beast' || a.boss === false && rand() < 0.15 * this.turn;
-      if (a.guard && this.turn < 3 && rand() < 0.75) return;
-      if (a.boss && this.turn < 6) return;
-      const budget = Math.max(0, a.tu - this.modeCost(a, 'snap'));
-      if (budget < 4) return;
-      if (hunt && known.length) {
-        const t = known.sort((p, q) => this.dist(a, p) - this.dist(a, q))[0];
-        const moved = await this.moveToward(a, t, w.melee ? 0 : this.modeCost(a, 'snap'));
-        if (!moved) return;
-      } else {
-        const { dist } = this.dijkstra(a, budget);
-        const opts = [];
-        for (let i = 0; i < this.N; i++) if (dist[i] < Infinity && dist[i] > 6) opts.push(i);
-        if (!opts.length) return;
-        const i = choice(opts);
-        const { prev } = this.dijkstra(a, budget);
-        await this.moveUnit(a, this.buildPath(prev, i % this.W, (i / this.W) | 0), { noStop: true });
-      }
-      if (!this.alienTargets(a).length) return;
-    }
-  }
-
-  async moveToward(a, t, keepTu) {
-    const budget = a.tu - keepTu;
-    if (budget < 4) return false;
-    const full = this.dijkstra(a, Infinity, false);
-    // nächstes freies Nachbarfeld des Ziels
-    let best = null, bd = Infinity;
-    for (const [dx, dy] of DIRS) {
-      const x = t.x + dx, y = t.y + dy;
-      if (!this.inb(x, y)) continue;
-      const d = full.dist[y * this.W + x];
-      if (d < bd) { bd = d; best = { x, y }; }
-    }
-    if (!best) return false;
-    let path = this.buildPath(full.prev, best.x, best.y);
-    // nur so weit gehen, wie das Budget reicht
-    let acc = 0, cut = [];
-    let px = a.x, py = a.y;
-    for (const s of path) { const c = s.x !== px && s.y !== py ? 6 : 4; if (acc + c > budget) break; acc += c; cut.push(s); px = s.x; py = s.y; }
-    if (!cut.length) return false;
-    await this.moveUnit(a, cut, { noStop: true });
-    return true;
-  }
-
-  async repositionToShoot(a, t) {
-    const budget = a.tu - this.modeCost(a, 'snap');
-    const { dist, prev } = this.dijkstra(a, budget);
-    let best = null, bs = this.hitChance(a, t, 'snap') + 0.05;
-    for (let i = 0; i < this.N; i++) {
-      if (dist[i] === Infinity || dist[i] === 0) continue;
-      const x = i % this.W, y = (i / this.W) | 0;
-      if (Math.hypot(x - t.x, y - t.y) > 14 || !this.los(x, y, t.x, t.y)) continue;
-      const ox = a.x, oy = a.y; a.x = x; a.y = y;
-      let s = this.hitChance(a, t, 'snap');
-      const covered = this.coverBetween(t, a);
-      a.x = ox; a.y = oy;
-      if (covered) s += 0.12;
-      s -= dist[i] * 0.004;
-      if (s > bs) { bs = s; best = { x, y }; }
-    }
-    if (!best) return false;
-    await this.moveUnit(a, this.buildPath(prev, best.x, best.y), { noStop: true });
-    return true;
   }
 
   async civilianTurn() {
@@ -3927,6 +3804,7 @@ export class Tactical {
     this.fx = this.fx.filter((f) => f(dt));
     // G6: Hero-Auto-LOD, CSM-Sonne, Transporter-Leuchten
     if (this.heroSets) { const cp = this.camera.position; for (const hs of this.heroSets) hs.update(cp); }
+    this.veg?.update(dt); // F6: Wind, Gras-Ausdünnung, Baum-LOD, Kronen-Ausblendung
     if (this.csm) { this.csm.update(); if ((this._csmSweep = (this._csmSweep || 0) + dt) > 1) { this._csmSweep = 0; this.csm.setupAll(this.scene); } }
     if (this.transport) animateCraft(this.transport, time, { throttle: 0 });
     if (this.water) this.water.time.value += dt; // Wellen der Wasserflächen
@@ -3962,6 +3840,7 @@ export class Tactical {
     // G6: geteilte Ressourcen (Figuren-Bibliothek, Hero-Auto-Bausätze) vor dem allgemeinen Aufräumen herauslösen
     for (const u of this.units) { const ch = u.obj?.userData.char; if (ch) { try { ch.dispose(); } catch { /* */ } u.obj.removeFromParent(); } }
     this.heroSets?.forEach((hs) => hs.dispose());
+    this.veg?.dispose();
     this.scene.traverse((o) => { if (o.userData.sharedGeo) o.geometry = null; });
     this.csm?.dispose(); this.csm = null;
     this.groundWeights?.forEach((t) => t.dispose());

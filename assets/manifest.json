@@ -2160,6 +2160,206 @@
         ],
         "loaded_with": "three r170 TextureLoader, fehlerfrei"
       }
+    },
+    {
+      "id": "tex_veg_bark_oak",
+      "file": "textures/vegetation/",
+      "type": "texture",
+      "author": "Rob Tuytel, Rico Cilliers (Poly Haven)",
+      "source_url": "https://polyhaven.com/a/island_tree_01",
+      "license_url": "https://polyhaven.com/license",
+      "scale_hint_m": 1.5,
+      "up_axis": null,
+      "forward": null,
+      "maps": {
+        "albedo": "bark_oak_albedo.webp (512, sRGB)",
+        "normal": "bark_oak_normal.webp (512, OpenGL/+Y)"
+      },
+      "notes": "F6 Vegetation: Rinde der Laubbäume, Stümpfe, Holzstapel (Textur „branches“ des Modells). Verwendung in js/vegetation.js.",
+      "license": "CC0-1.0",
+      "animations": [],
+      "size_bytes": 125110,
+      "tech": {
+        "texture_sizes": [
+          "512x512",
+          "512x512"
+        ],
+        "loaded_with": "three r170 (Image → Texture in js/vegetation.js), fehlerfrei"
+      }
+    },
+    {
+      "id": "tex_veg_bark_pine",
+      "file": "textures/vegetation/",
+      "type": "texture",
+      "author": "Charlotte Baglioni (Poly Haven)",
+      "source_url": "https://polyhaven.com/a/bark_willow_02",
+      "license_url": "https://polyhaven.com/license",
+      "scale_hint_m": 1.5,
+      "up_axis": null,
+      "forward": null,
+      "maps": {
+        "albedo": "bark_pine_albedo.webp (512, sRGB)",
+        "normal": "bark_pine_normal.webp (512, OpenGL/+Y)"
+      },
+      "notes": "F6 Vegetation: Rinde der Kiefern.",
+      "license": "CC0-1.0",
+      "animations": [],
+      "size_bytes": 197998,
+      "tech": {
+        "texture_sizes": [
+          "512x512",
+          "512x512"
+        ],
+        "loaded_with": "three r170 (Image → Texture in js/vegetation.js), fehlerfrei"
+      }
+    },
+    {
+      "id": "tex_veg_bark_palm",
+      "file": "textures/vegetation/",
+      "type": "texture",
+      "author": "Dimitrios Savva, Rico Cilliers (Poly Haven)",
+      "source_url": "https://polyhaven.com/a/palm_tree_bark",
+      "license_url": "https://polyhaven.com/license",
+      "scale_hint_m": 1.3,
+      "up_axis": null,
+      "forward": null,
+      "maps": {
+        "albedo": "bark_palm_albedo.webp (512, sRGB)",
+        "normal": "bark_palm_normal.webp (512, OpenGL/+Y)"
+      },
+      "notes": "F6 Vegetation: Rinde der Palmen.",
+      "license": "CC0-1.0",
+      "animations": [],
+      "size_bytes": 101052,
+      "tech": {
+        "texture_sizes": [
+          "512x512",
+          "512x512"
+        ],
+        "loaded_with": "three r170 (Image → Texture in js/vegetation.js), fehlerfrei"
+      }
+    },
+    {
+      "id": "tex_veg_rock",
+      "file": "textures/vegetation/",
+      "type": "texture",
+      "author": "Dimitrios Savva, Rico Cilliers (Poly Haven)",
+      "source_url": "https://polyhaven.com/a/rock_boulder_dry",
+      "license_url": "https://polyhaven.com/license",
+      "scale_hint_m": 1.3,
+      "up_axis": null,
+      "forward": null,
+      "maps": {
+        "albedo": "rock_albedo.webp (512, sRGB)",
+        "normal": "rock_normal.webp (512, OpenGL/+Y)"
+      },
+      "notes": "F6 Vegetation: Felsen, Geröll, Kiesel.",
+      "license": "CC0-1.0",
+      "animations": [],
+      "size_bytes": 95990,
+      "tech": {
+        "texture_sizes": [
+          "512x512",
+          "512x512"
+        ],
+        "loaded_with": "three r170 (Image → Texture in js/vegetation.js), fehlerfrei"
+      }
+    },
+    {
+      "id": "tex_veg_leaf_broad",
+      "file": "textures/vegetation/",
+      "type": "texture",
+      "author": "Blätter: Rob Tuytel, Rico Cilliers (Poly Haven); Atlas: AEGIS-Projekt",
+      "source_url": "https://polyhaven.com/a/island_tree_01",
+      "license_url": "https://polyhaven.com/license",
+      "scale_hint_m": 1.2,
+      "up_axis": null,
+      "forward": null,
+      "maps": {
+        "albedo": "leaf_broad.webp (1024, sRGB + Alpha)"
+      },
+      "notes": "F6 Vegetation: Laub-Zweige als 2×2-Atlas (3 Zweige, 1 dichte Laubmasse), aus den freigestellten Einzelblättern des Modells neu zusammengesetzt. Alpha-Test 0,42.",
+      "license": "CC0-1.0",
+      "animations": [],
+      "size_bytes": 121750,
+      "tech": {
+        "texture_sizes": [
+          "1024x1024"
+        ],
+        "loaded_with": "three r170 (Image → Texture in js/vegetation.js), fehlerfrei"
+      }
+    },
+    {
+      "id": "tex_veg_leaf_birch",
+      "file": "textures/vegetation/",
+      "type": "texture",
+      "author": "Blätter: Rob Tuytel, Rico Cilliers (Poly Haven); Atlas: AEGIS-Projekt",
+      "source_url": "https://polyhaven.com/a/island_tree_01",
+      "license_url": "https://polyhaven.com/license",
+      "scale_hint_m": 0.8,
+      "up_axis": null,
+      "forward": null,
+      "maps": {
+        "albedo": "leaf_birch.webp (1024, sRGB + Alpha)"
+      },
+      "notes": "F6 Vegetation: kleinblättrige Zweige (Birke, dürre Büsche), 2×2-Atlas.",
+      "license": "CC0-1.0",
+      "animations": [],
+      "size_bytes": 112456,
+      "tech": {
+        "texture_sizes": [
+          "1024x1024"
+        ],
+        "loaded_with": "three r170 (Image → Texture in js/vegetation.js), fehlerfrei"
+      }
+    },
+    {
+      "id": "tex_veg_needle",
+      "file": "textures/vegetation/",
+      "type": "texture",
+      "author": "Triebe: Rob Tuytel, Rico Cilliers (Poly Haven); Atlas: AEGIS-Projekt",
+      "source_url": "https://polyhaven.com/a/fir_tree_01",
+      "license_url": "https://polyhaven.com/license",
+      "scale_hint_m": 1.8,
+      "up_axis": null,
+      "forward": null,
+      "maps": {
+        "albedo": "needle.webp (1024, sRGB + Alpha)"
+      },
+      "notes": "F6 Vegetation: Nadelzweige (Kiefer/Tanne), 2×2-Atlas aus den Trieben der Textur „twig“.",
+      "license": "CC0-1.0",
+      "animations": [],
+      "size_bytes": 336082,
+      "tech": {
+        "texture_sizes": [
+          "1024x1024"
+        ],
+        "loaded_with": "three r170 (Image → Texture in js/vegetation.js), fehlerfrei"
+      }
+    },
+    {
+      "id": "tex_veg_fern",
+      "file": "textures/vegetation/",
+      "type": "texture",
+      "author": "Rob Tuytel, Rico Cilliers (Poly Haven)",
+      "source_url": "https://polyhaven.com/a/fern_02",
+      "license_url": "https://polyhaven.com/license",
+      "scale_hint_m": 0.8,
+      "up_axis": null,
+      "forward": null,
+      "maps": {
+        "albedo": "fern.webp (512, sRGB + Alpha)"
+      },
+      "notes": "F6 Vegetation: vier Farnwedel nebeneinander (Stiel unten).",
+      "license": "CC0-1.0",
+      "animations": [],
+      "size_bytes": 64124,
+      "tech": {
+        "texture_sizes": [
+          "512x512"
+        ],
+        "loaded_with": "three r170 (Image → Texture in js/vegetation.js), fehlerfrei"
+      }
     }
   ]
 }

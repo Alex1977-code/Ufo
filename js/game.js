@@ -4,11 +4,11 @@ import { ARTIFACT_PRICES, ALIENS, UFOS, BOUNTY_ALIEN, BOUNTY_UFO, BOUNTY_TERROR,
 import { randInt, randomName, rand, Emitter } from './util.js';
 
 const SAVE_KEY = 'aegis_save_v1';
-export const CAMPAIGN_VERSION = 4;
+export const CAMPAIGN_VERSION = 5;
 
 // Wirtschaft und Game-Over-Regel (E1 E2/E3/E12/E16)
 export const SALARY_SOLDIER = 20000, SALARY_SCIENTIST = 20000, UPKEEP_FACILITY = 40000, UPKEEP_CRAFT = 60000;
-export const HIRE_SOLDIER = 40000;
+export const HIRE_SOLDIER = 25000;
 export const FUNDING_START = 160000, FUNDING_MIN = 80000, FUNDING_MAX = 240000;
 export const GAME_OVER_MONTHS = 3; // so viele schlechte Monate in Folge beenden die Kampagne
 // Schwelle der Monatswertung; sie steigt mit dem Monat (Monat 0 zählt nicht als schlechter Monat)
@@ -60,6 +60,7 @@ export function createCampaign() {
 
 // Ältere Spielstände auf das Gürtel-System umstellen; I1: bestehende Soldaten bekommen leere Plätze bis BELT_SLOTS (4)
 export function migrateCampaign(c) {
+  const fromV = c.v || 1;
   for (const s of c.soldiers || []) {
     if (!Array.isArray(s.items)) {
       s.items = Array(BELT_SLOTS).fill(null);
@@ -124,6 +125,13 @@ export function migrateCampaign(c) {
     c.negMonths = Math.min(c.negMonths || 0, GAME_OVER_MONTHS - 1);
     c.v = 4;
   }
+  // Version 5 (F1): Hyperwellen-Dekodierung 2400 → 3400 WT – laufenden Fortschritt von v4-Ständen umrechnen
+  if (fromV === 4) {
+    const k = (RESEARCH.find((r) => r.id === 'hyperwave')?.cost || 2400) / 2400;
+    if (c.research?.id === 'hyperwave' && typeof c.research.progress === 'number') c.research.progress *= k;
+    if (c.researchProgress && typeof c.researchProgress.hyperwave === 'number') c.researchProgress.hyperwave *= k;
+  }
+  c.v = Math.max(c.v || 1, CAMPAIGN_VERSION);
 }
 // Forschungskosten vor E8 (nur für die Umrechnung alter Spielstände)
 const LEGACY_COST = { laser: 160, autopsy_vael: 80, alloys: 140, plasma: 260, autopsy_krull: 120, navigation: 220, propulsion: 280, hplasma: 300, powerarmor: 380, drone_tech: 160, hyperwave: 480, proxmine: 80, scanner: 100, hlaser: 220, verhoer_vael: 120, verhoer_krull: 180, stuntech: 240, guidance: 380 };

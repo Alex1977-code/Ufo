@@ -17,6 +17,7 @@ import { initEnvironment, applyEnvironment } from './environment.js';
 const SETTINGS_KEY = 'aegis_settings_v1';
 const mobile = isTouchDevice() && Math.min(screen.width, screen.height) < 900;
 const DEFAULTS = {
+  aiLevel: 1, // Gegner-KI: 0 Klassisch, 1 Taktisch, 2 Erfahren, 3 Elite
   upscaler: 'temporal', upscale: mobile ? 'performance' : 'quality', dynamicRes: true, targetFps: 60, sharpness: 0.5,
   ao: mobile ? 'off' : 'high',
   // Energiesparen: Bildratenlimit (0 = aus) – Handy 30, sonst 60; Leerlauf-Drosselung an
@@ -25,7 +26,10 @@ const DEFAULTS = {
   // Realistisches Rendering (G1): Tonemapping, Farbstimmung, Schattenfilter, Spiegelungen, HDRI-Auflösung
   toneMap: mobile ? 'aces' : 'agx', grading: 'filmic', shadowFilter: mobile ? 'pcf' : 'pcss', ssr: !mobile, hdri: mobile ? '1k' : '2k',
   sfx: 0.7, music: 0.35, vibration: true, animSpeed: 1, tvMode: false, showFps: false, confirmEnd: true,
+  // Grafik-API (F4): 'auto' | 'webgpu' | 'webgl2' – ausgewertet beim Start von js/gfxboot.js (Ergebnis: window.__aegisGfx)
+  gfxApi: 'webgl2', // WebGPU vorerst nur auf Wunsch (Automatisch/WebGPU), bis auf echter GPU geprüft
 };
+const gfx = globalThis.__aegisGfx || { api: 'webgl2', reason: '', notify: false };
 let settings = { ...DEFAULTS };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch { /* */ }
 const saveSettings = () => { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* */ } };
@@ -118,7 +122,7 @@ function showMainMenu() {
       <button class="btn big-menu" data-m="help">🎮 Steuerung &amp; Anleitung</button>
       <button class="btn big-menu" data-m="cheats">☣ Cheats</button>
     </div>
-    <div class="mm-foot"><span id="mm-pad">${Input.pad.connected ? '🎮 Controller verbunden' : 'Bluetooth-Controller koppeln, um mit Gamepad zu spielen'}</span><span>v1.0 · WebGL2 · Super-Resolution</span></div>`;
+    <div class="mm-foot"><span id="mm-pad">${Input.pad.connected ? '🎮 Controller verbunden' : 'Bluetooth-Controller koppeln, um mit Gamepad zu spielen'}</span><span>v1.0 · ${gfx.api === 'webgpu' ? 'WebGPU' : 'WebGL2'} · Super-Resolution</span></div>`;
   scr.querySelectorAll('[data-m]').forEach((b) => b.addEventListener('click', () => { initAudio(); sfx('click'); menuAction(b.dataset.m); }));
   setTimeout(() => { if (Input.lastDevice === 'pad' || Input.lastDevice === 'keyboard') scr.querySelector('.btn')?.focus(); }, 50);
 }
@@ -271,6 +275,8 @@ function openSettings() {
     ${opt('targetFps', 'Ziel-Bildrate', [[30, '30'], [60, '60'], [90, '90'], [120, '120']])}
     ${range('sharpness', 'Schärfe (RCAS)', 0, 1, 0.05)}
     <h4>Grafik</h4>
+    ${opt('gfxApi', 'Grafik-API', [['webgl2', 'WebGL2 (bewährt)'], ['auto', 'Automatisch (WebGPU, falls möglich)'], ['webgpu', 'WebGPU (experimentell)']])}
+    <p class="muted">Aktiv: <b>${gfx.api === 'webgpu' ? 'WebGPU' : 'WebGL2'}</b>${gfx.reason ? ` (${gfx.reason})` : ''}. „Automatisch“ nimmt WebGPU nur mit Hardware-Adapter und bestandenem Selbsttest, sonst WebGL2. Eine Änderung wirkt nach dem Neuladen der Seite.</p>
     ${opt('toneMap', 'Tonemapping', [['agx', 'AgX'], ['aces', 'ACES'], ['neutral', 'Neutral']])}
     ${opt('grading', 'Farbstimmung', [['neutral', 'Neutral'], ['filmic', 'Filmisch'], ['vivid', 'Kräftig']])}
     ${opt('hdri', 'Umgebungslicht (HDRI)', [['off', 'Aus'], ['1k', '1K'], ...(mobile ? [] : [['2k', '2K']])])}
@@ -290,6 +296,8 @@ function openSettings() {
     ${opt('idleSaver', 'Energiesparen im Leerlauf', [[true, 'An'], [false, 'Aus']])}
     <p class="muted">Das Bildratenlimit spart Strom und Wärme auf Handy und Laptop; die Ziel-Bildrate der dynamischen Auflösung liegt nie darüber. Energiesparen im Leerlauf: Ohne Eingabe für einige Sekunden und bei ruhiger Szene (pausierte Weltkarte, eigener Zug im Bodenkampf) wird die Bildrate stark gesenkt; ein ruhendes Bild wird noch scharf auskonvergiert und dann nicht mehr neu gezeichnet. Jede Eingabe stellt sofort die volle Bildrate wieder her.</p>
     <h4>Spiel</h4>
+    ${opt('aiLevel', 'Gegner-KI', [[0, 'Klassisch'], [1, 'Taktisch'], [2, 'Erfahren'], [3, 'Elite']])}
+    ${opt('vegetation', 'Vegetationsdichte', [['low', 'Niedrig'], ['med', 'Mittel'], ['high', 'Hoch']])}
     ${opt('animSpeed', 'Animationstempo', [[1, 'Normal'], [1.5, 'Schnell'], [2.5, 'Sehr schnell']])}
     ${opt('confirmEnd', 'Zugende bestätigen', [[true, 'An'], [false, 'Aus']])}
     ${opt('tvMode', 'TV-Modus (große UI)', [[true, 'An'], [false, 'Aus']])}
@@ -312,6 +320,7 @@ function openSettings() {
   body.addEventListener('click', (e) => {
     const b = e.target.closest('[data-k]'); if (!b) return;
     settings[b.dataset.k] = JSON.parse(b.dataset.v); sfx('click');
+    if (b.dataset.k === 'gfxApi') { globalThis.AegisGfx?.clearFailure(); toast('Grafik-API: wird nach dem Neuladen der Seite aktiv.', 'warn', 5000); }
     apply(`[data-k="${b.dataset.k}"][data-v='${b.dataset.v}']`);
   });
   body.addEventListener('input', (e) => {
@@ -405,7 +414,7 @@ function openHelp() {
       ['Landezone &amp; Rückzug', 'Die Landezone liegt beim Transporter. Beim Rückzug (⚑) werden nur Soldaten in der Landezone evakuiert – alle anderen gelten als vermisst.'],
       ['Forschung &amp; Artefakte', 'Aus abgeschossenen UFOs und gefallenen Aliens bergen deine Truppen Artefakte (z. B. Leichname). Manche Projekte brauchen bestimmte Artefakte. Wissenschaftler im Labor erforschen sie; neue Waffen, Rüstungen und Fähigkeiten folgen.'],
       ['Radar / Ortung', 'Deine Basis ortet UFOs nur innerhalb des Radarkreises. Weitere Radaranlagen vergrößern ihn um 35 %, die Forschung „Navigation“ um 60 %.'],
-      ['Finanzierung &amp; Monatsbericht', 'Jeden Monat zahlen die Regionen je nach Erfolg: Bei guter Wertung steigt die Förderung (bis +25 %), bei sehr schlechter (unter −60 Punkten) sinkt sie (bis −15 %). Je Region liegt sie zwischen 80.000 und 240.000 ¢. Abgezogen werden Gehälter (Soldat 20.000 ¢, Wissenschaftler 20.000 ¢) und Unterhalt (Anlage 40.000 ¢, Jäger 60.000 ¢). Neue Soldaten kosten 40.000 ¢.'],
+      ['Finanzierung &amp; Monatsbericht', 'Jeden Monat zahlen die Regionen je nach Erfolg: Bei guter Wertung steigt die Förderung (bis +25 %), bei sehr schlechter (unter −60 Punkten) sinkt sie (bis −15 %). Je Region liegt sie zwischen 80.000 und 240.000 ¢. Abgezogen werden Gehälter (Soldat 20.000 ¢, Wissenschaftler 20.000 ¢) und Unterhalt (Anlage 40.000 ¢, Jäger 60.000 ¢). Neue Soldaten kosten 25.000 ¢.'],
       ['Game Over', 'Ein Monat ist schlecht, wenn der Kontostand negativ ist oder die Monatswertung unter der Schwelle liegt (−300, mit jedem Monat 60 Punkte tiefer, höchstens −1.000). Drei schlechte Monate in Folge beenden das Projekt; ein guter Monat setzt den Zähler zurück. Der erste Monat zählt nie. Unentdeckte UFOs kosten erst ab dem dritten Monat Punkte (je −4), ein verlorener Einsatz höchstens −20 (Terror −60) – ein Versuch lohnt sich also immer, ein ignorierter Terrorangriff kostet −200.'],
       ['Bergungsprämie', 'Für jeden erlegten Alien zahlt der Rat nach Art: Vael 8.000 ¢, Vael-Soldat 12.000 ¢, Krull und Drohne 20.000 ¢, Klauenbestie 15.000 ¢; Gefangene zählen ×1,5. Dazu bei Sieg ein UFO-Zuschlag nach Klasse (Späher 50.000 ¢ bis Schlachtschiff 250.000 ¢) bzw. 120.000 ¢ für einen abgewehrten Terrorangriff. Auch bei Rückzug oder Niederlage gibt es die Hälfte der Alien-Prämie.'],
       ['Teilbeute beim Rückzug', 'Wer sich zurückzieht (⚑), nimmt die Leichen und Wracks mit, die höchstens 6 Felder von der Landezone entfernt liegen. UFO-Hülle, Zerium und Technik gibt es nur nach einem Sieg. Ein Terror-Einsatz in der Stadt liefert keine UFO-Technik.'],
@@ -500,3 +509,5 @@ engine.start();
 document.getElementById('boot')?.remove();
 showMainMenu();
 window.__aegis = { engine, Game, get geo() { return geo; }, get tac() { return tac; }, settings };
+// Grafik-API (F4): Rückfall von WebGPU auf WebGL2 (Wunsch nicht erfüllbar oder Laufzeitfehler) dem Nutzer melden
+if (gfx.notify) setTimeout(() => toast(`WebGPU nicht nutzbar – WebGL2 ist aktiv. ${gfx.reason}`, 'warn', 9000), 800);

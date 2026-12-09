@@ -10,6 +10,7 @@ Lizenztext CC0: https://creativecommons.org/publicdomain/zero/1.0/deed.de
 - **Fertige Figuren (Joe, Kenji, Kwame, Mia, Lucia, Amara):** Open Yoga Poses – https://github.com/syntithenai/open-yoga-poses (Ordner `characters/hd`, laut ATTRIBUTION.md CC0)
 - **Animationen:** Quaternius – *Universal Animation Library* (Standard/Free, CC0) – https://quaternius.com/packs/universalanimationlibrary.html, glTF-Fassung: https://github.com/J-Ponzo/gltf-universal-animation-library
 - Retargeting der Animationen auf das MakeHuman-Skelett, Vereinfachung und Einfärbbarkeit der Kleidung: AEGIS-Projekt
+- **Gesichtsformung, Haut-Make-up, Augen, Brauen/Wimpern-Material und Frisuren (F3):** vollständig prozedural im AEGIS-Projekt erzeugt (`js/faces.js`): eigene Blendshapes aus Landmarken der CC0-Basen, Haar-Kappen/-Cards und Canvas-Texturen zur Laufzeit. Es wurden **keine** zusätzlichen Fremddaten eingebunden (insbesondere keine MakeHuman/MPFB2-Targets, keine fremden Haar- oder Gesichtstexturen) – die Lizenzlage bleibt unverändert CC0 (Basen) bzw. Projektlizenz (Code). Keine Nachbildung realer Personen.
 
 ## Aliens
 
@@ -74,6 +75,19 @@ Lizenztext CC0: https://creativecommons.org/publicdomain/zero/1.0/deed.de
 - **snow** – Rob Tuytel (Poly Haven) – https://polyhaven.com/a/snow_02
 - **metal_corrugated** – Jenelle van Heerden, Dimitrios Savva (Poly Haven) – https://polyhaven.com/a/corrugated_iron
 - **metal_plate** – Rob Tuytel (Poly Haven) – https://polyhaven.com/a/metal_plate
+
+## Vegetation (F6, `assets/textures/vegetation/`)
+
+Alle Quellen: Poly Haven, CC0 1.0. Die Dateien wurden für AEGIS auf 512/1024 px verkleinert (WebP); die Laub-, Nadel- und Farn-Atlanten sind aus den freigestellten Einzelblättern/-zweigen der genannten Modelle neu zusammengesetzt (Skript: verkleinern, Blätter entlang prozeduraler Zweige anordnen, Farbsaum füllen). Geometrie der Bäume, Büsche, Hecken, Felsen und des Grases entsteht vollständig prozedural in `js/vegetation.js`.
+
+- **bark_oak** (Rinde Laubbäume, Baumstumpf, Holzstapel, Stämme) – Rob Tuytel, Rico Cilliers (Poly Haven) – https://polyhaven.com/a/island_tree_01 (Textur `branches`)
+- **bark_pine** (Rinde Kiefer) – Charlotte Baglioni (Poly Haven) – https://polyhaven.com/a/bark_willow_02
+- **bark_palm** (Rinde Palme) – Dimitrios Savva, Rico Cilliers (Poly Haven) – https://polyhaven.com/a/palm_tree_bark
+- **rock** (Felsen, Geröll, Kiesel) – Dimitrios Savva, Rico Cilliers (Poly Haven) – https://polyhaven.com/a/rock_boulder_dry
+- **leaf_broad**, **leaf_birch** (Laub-Zweige, 2×2-Atlas) – Blätter aus Rob Tuytel, Rico Cilliers (Poly Haven) – https://polyhaven.com/a/island_tree_01 (Textur `leaves`)
+- **needle** (Nadelzweige, 2×2-Atlas) – Triebe aus Rob Tuytel, Rico Cilliers (Poly Haven) – https://polyhaven.com/a/fir_tree_01 (Textur `twig`)
+- **fern** (Farnwedel) – Rob Tuytel, Rico Cilliers (Poly Haven) – https://polyhaven.com/a/fern_02
+- Birkenrinde, Palmwedel, Grashalme, Blüten, Pfützen und Impostor-Texturen: prozedural zur Laufzeit erzeugt (AEGIS-Projekt).
 
 ## Bezugsquellen der Sammlungen
 

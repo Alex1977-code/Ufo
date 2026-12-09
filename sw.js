@@ -1,10 +1,15 @@
 // Service Worker: Offline-Cache für die installierbare App (PWA)
-const CACHE = 'aegis-0549b978';
+const CACHE = 'aegis-eb2d7460';
 const ASSETS = [
   './', './index.html', './css/style.css', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',
   './js/main.js', './js/engine.js', './js/util.js', './js/data.js', './js/input.js', './js/ui.js', './js/audio.js', './js/game.js',
-  './js/geoscape.js', './js/aircombat.js', './js/shaders.js', './js/tacmap.js', './js/tactical.js', './js/models.js', './js/cheats.js', './js/equip.js', './js/cast.js', './js/basescape.js', './js/craftmodels.js', './js/characters.js', './js/figures.js', './js/tacrules.js', './js/herocar.js', './js/heavyvehicles.js',
+  './js/geoscape.js', './js/aircombat.js', './js/shaders.js', './js/tacmap.js', './js/tactical.js', './js/models.js', './js/cheats.js', './js/equip.js', './js/cast.js', './js/basescape.js', './js/craftmodels.js', './js/characters.js', './js/figures.js', './js/faces.js', './js/alienai.js', './js/tacrules.js', './js/herocar.js', './js/heavyvehicles.js', './js/vegetation.js',
   './vendor/three/three.module.min.js',
+  // Grafik-API (F4): Startwahl + WebGPU-Pfad (three.webgpu r170, TSL-Addons, eigene TSL-Pipeline) – offline in beiden Pfaden lauffähig
+  './js/gfxboot.js', './js/gpu/boot-gpu.js', './js/gpu/three-gpu.js', './js/gpu/runtime.js', './js/gpu/pipeline.js', './js/gpu/materials.js',
+  './js/gpu/shaderports.js', './js/gpu/environment-gpu.js', './js/gpu/glbake.js', './vendor/three/three.webgpu.min.js',
+  './vendor/three/addons/tsl/display/BloomNode.js', './vendor/three/addons/tsl/display/GTAONode.js', './vendor/three/addons/tsl/display/DenoiseNode.js',
+  './vendor/three/addons/tsl/display/SSRNode.js', './vendor/three/addons/csm/CSMShadowNode.js',
   './fonts/orbitron-latin.woff2', './fonts/rajdhani-500-latin.woff2', './fonts/rajdhani-500-latin-ext.woff2', './fonts/rajdhani-600-latin.woff2', './fonts/rajdhani-600-latin-ext.woff2', './fonts/rajdhani-700-latin.woff2', './fonts/rajdhani-700-latin-ext.woff2',
   './vendor/three/addons/postprocessing/EffectComposer.js', './vendor/three/addons/postprocessing/RenderPass.js',
   './vendor/three/addons/postprocessing/ShaderPass.js', './vendor/three/addons/postprocessing/UnrealBloomPass.js',
@@ -33,7 +38,10 @@ const ASSETS = [
   './assets/textures/snow/albedo.webp', './assets/textures/snow/normal.webp', './assets/textures/snow/roughness.webp',
   './assets/textures/dirt/albedo.webp', './assets/textures/dirt/normal.webp', './assets/textures/dirt/roughness.webp',
   './assets/textures/sidewalk_pavers/albedo.webp', './assets/textures/sidewalk_pavers/normal.webp', './assets/textures/sidewalk_pavers/roughness.webp',
-  './assets/textures/wood_floor/albedo.webp', './assets/textures/wood_floor/normal.webp', './assets/textures/wood_floor/roughness.webp',
+  './assets/textures/wood_floor/albedo.webp', './assets/textures/wood_floor/normal.webp', './assets/textures/wood_floor/roughness.webp',  // Vegetation (F6): Rinde, Fels, Laub-/Nadel-Atlanten
+  './assets/textures/vegetation/bark_oak_albedo.webp', './assets/textures/vegetation/bark_oak_normal.webp', './assets/textures/vegetation/bark_pine_albedo.webp', './assets/textures/vegetation/bark_pine_normal.webp',
+  './assets/textures/vegetation/bark_palm_albedo.webp', './assets/textures/vegetation/bark_palm_normal.webp', './assets/textures/vegetation/rock_albedo.webp', './assets/textures/vegetation/rock_normal.webp',
+  './assets/textures/vegetation/leaf_broad.webp', './assets/textures/vegetation/leaf_birch.webp', './assets/textures/vegetation/needle.webp', './assets/textures/vegetation/fern.webp',
 ];
 // Einzeln cachen: eine fehlende Datei lässt die Installation nicht scheitern
 self.addEventListener('install', (e) => {

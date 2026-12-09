@@ -317,7 +317,7 @@ const VIEW_LABELS = { shaded: 'Schattiert', normals: 'Normalen', uv: 'UV-Checker
 // Asset-Register
 // =====================================================================================================
 const CATS = {
-  hero: 'Hero-Autos', heavy: 'Nutzfahrzeuge', char: 'Figuren', craft: 'Fluggeräte & UFOs', glb: 'GLB-Assets', tex: 'Texturen', prop: 'Props (models.js)',
+  hero: 'Hero-Autos', heavy: 'Nutzfahrzeuge', char: 'Figuren', craft: 'Fluggeräte & UFOs', glb: 'GLB-Assets', tex: 'Texturen', prop: 'Props (models.js)', veg: 'Vegetation',
 };
 const entries = [];
 const byId = new Map();
@@ -564,6 +564,16 @@ async function loadModels() {
       },
     });
   }
+  // F6: Vegetation (vegetation.js) – Bäume je Variante und Detailstufe, Büsche, Hecken, Felsen, Gras; Wind läuft über vegTick()
+  try {
+    const VEG = await import('./vegetation.js');
+    for (const e of VEG.vegViewerEntries()) {
+      addEntry({
+        id: e.id, cat: 'veg', grp: e.grp, label: e.label, sub: e.sub, kind: 'prop', front: 1, opts: [],
+        build() { const root = e.build(); root.name = e.id; return { root, update: (dt) => { VEG.vegTick(dt); }, dispose: () => root.removeFromParent() }; }, // Geometrien/Materialien gehören dem Cache von vegetation.js
+      });
+    }
+  } catch (e) { console.warn('Viewer: vegetation.js nicht nutzbar – Kategorie „Vegetation“ entfällt', e); }
   const units = [
     ['soldier', 'Soldat (alt)', 'character', () => MODELS.makeSoldier({ look: { skin: 0xe0ac69, hair: 0x2c1b10 } }, 0x4f5538, 'bullet')],
     ['civilian', 'Zivilist (alt)', 'character', () => MODELS.makeCivilian()],
