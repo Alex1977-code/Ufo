@@ -90,6 +90,36 @@ function patchMrtCacheKey(renderer) {
   };
 }
 
+// three r170 teilt den übersetzten Knotenzustand zwischen Objekten mit gleichem Material und gleicher Attributliste.
+// Für InstancedMesh hängt es die Objekt-ID nur an, wenn count > 1 ist. Die Pools des Spiels haben beim ersten Zeichnen
+// oft 0 oder 1 Instanz (Fahrzeug-LODs, einzelne Requisiten) und teilen sich dann den Zustand – samt Instanzmatrizen –
+// untereinander und sogar mit gewöhnlichen Meshes desselben Materials (Dächer lagen dadurch verdreht in der Szene).
+// Deshalb bekommt jedes InstancedMesh einen eigenen Schlüssel.
+function patchInstancedCacheKey(renderer) {
+  const objects = renderer._objects;
+  if (!objects || objects.__aegisInst) return;
+  objects.__aegisInst = true;
+  const create = objects.createRenderObject.bind(objects);
+  let patched = false;
+  objects.createRenderObject = (...args) => {
+    const ro = create(...args);
+    if (!patched) {
+      patched = true;
+      const proto = Object.getPrototypeOf(ro);
+      if (!proto.__aegisInst) {
+        proto.__aegisInst = true;
+        const getMaterialCacheKey = proto.getMaterialCacheKey;
+        proto.getMaterialCacheKey = function () {
+          const key = getMaterialCacheKey.call(this);
+          return this.object?.isInstancedMesh ? key + '|i' + this.object.id : key;
+        };
+        if (ro.object?.isInstancedMesh) ro.initialCacheKey = ro.getCacheKey();
+      }
+    }
+    return ro;
+  };
+}
+
 // Schattenfilter zur Laufzeit wechseln (Einstellung „Schattenqualität“): three r170 merkt sich je Licht den einmal
 // gebauten Schattenknoten samt Filter. Für den Wechsel werden die gemerkten Knoten der Szene verworfen; die
 // Materialien übersetzt Engine.refreshMaterials() danach neu. Lichter mit eigenem Schattenknoten (CSM) bleiben
@@ -117,8 +147,9 @@ export async function initGpu() {
   patchDepthSamplers(device);
   patchSamplers(renderer);
   patchMrtCacheKey(renderer);
+  patchInstancedCacheKey(renderer);
   const gpu = {
-    api: 'webgpu', renderer, device, Pipeline: GpuPipeline, materials, env: envGpu, bakeGLSL, bakeToTexture, patchSamplers, resetShadowNodes,
+    api: 'webgpu', renderer, device, Pipeline: GpuPipeline, materials, env: envGpu, bakeGLSL, bakeToTexture, patchSamplers, patchInstancedCacheKey, resetShadowNodes,
     errors: [], errorCount: 0, // unbehandelte WebGPU-Validierungsfehler (für Tests/Diagnose)
     lost: false,
   };

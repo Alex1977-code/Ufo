@@ -69,7 +69,7 @@ export class WebGLRenderer extends WebGPURenderer {
     if (!device) throw new Error('WebGPU-Gerät nicht verfügbar');
     super({ ...parameters, device, antialias: parameters.antialias !== false });
     this.__ready = false;
-    this.init().then(() => { globalThis.__aegisGpu?.patchSamplers?.(this); this.__ready = true; }).catch((e) => console.warn('AEGIS/WebGPU: Zweit-Renderer nicht verfügbar', e));
+    this.init().then(() => { const g = globalThis.__aegisGpu; g?.patchSamplers?.(this); g?.patchInstancedCacheKey?.(this); this.__ready = true; }).catch((e) => console.warn('AEGIS/WebGPU: Zweit-Renderer nicht verfügbar', e));
     this.renderLists = { dispose() {} };
   }
   render(scene, camera) { if (this.__ready) return super.render(scene, camera); return undefined; }

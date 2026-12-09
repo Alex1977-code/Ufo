@@ -85,7 +85,7 @@ export function atlasify(mat) {
   mat.colorNode = materialColor.context(ctx);
   if (mat.roughnessMap) mat.roughnessNode = materialRoughness.context(ctx);
   if (mat.bumpMap) mat.normalNode = bumpMap(texture(mat.bumpMap, tuv).r, reference('bumpScale', 'float', mat));
-  addKey(mat, 'atlas');
+  addKey(mat, 'atlas' + mat.uuid); // die Reliefkarte steckt fest im Graphen → kein gemeinsamer Zustand mit anderen Atlas-Materialien
   return mat;
 }
 
