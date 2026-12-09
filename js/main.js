@@ -18,6 +18,7 @@ const SETTINGS_KEY = 'aegis_settings_v1';
 const mobile = isTouchDevice() && Math.min(screen.width, screen.height) < 900;
 const DEFAULTS = {
   aiLevel: 1, // Gegner-KI: 0 Klassisch, 1 Taktisch, 2 Erfahren, 3 Elite
+  vegetation: mobile ? 'low' : 'high', // Vegetationsdichte: low/med/high (ab nächstem Einsatz)
   upscaler: 'temporal', upscale: mobile ? 'performance' : 'quality', dynamicRes: true, targetFps: 60, sharpness: 0.5,
   ao: mobile ? 'off' : 'high',
   // Energiesparen: Bildratenlimit (0 = aus) – Handy 30, sonst 60; Leerlauf-Drosselung an
@@ -292,6 +293,7 @@ function openSettings() {
     <p class="muted">Das Bildratenlimit spart Strom und Wärme auf Handy und Laptop; die Ziel-Bildrate der dynamischen Auflösung liegt nie darüber. Energiesparen im Leerlauf: Ohne Eingabe für einige Sekunden und bei ruhiger Szene (pausierte Weltkarte, eigener Zug im Bodenkampf) wird die Bildrate stark gesenkt; ein ruhendes Bild wird noch scharf auskonvergiert und dann nicht mehr neu gezeichnet. Jede Eingabe stellt sofort die volle Bildrate wieder her.</p>
     <h4>Spiel</h4>
     ${opt('aiLevel', 'Gegner-KI', [[0, 'Klassisch'], [1, 'Taktisch'], [2, 'Erfahren'], [3, 'Elite']])}
+    ${opt('vegetation', 'Vegetationsdichte', [['low', 'Niedrig'], ['med', 'Mittel'], ['high', 'Hoch']])}
     ${opt('animSpeed', 'Animationstempo', [[1, 'Normal'], [1.5, 'Schnell'], [2.5, 'Sehr schnell']])}
     ${opt('confirmEnd', 'Zugende bestätigen', [[true, 'An'], [false, 'Aus']])}
     ${opt('tvMode', 'TV-Modus (große UI)', [[true, 'An'], [false, 'Aus']])}

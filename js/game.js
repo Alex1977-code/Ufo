@@ -8,7 +8,7 @@ export const CAMPAIGN_VERSION = 4;
 
 // Wirtschaft und Game-Over-Regel (E1 E2/E3/E12/E16)
 export const SALARY_SOLDIER = 20000, SALARY_SCIENTIST = 20000, UPKEEP_FACILITY = 40000, UPKEEP_CRAFT = 60000;
-export const HIRE_SOLDIER = 40000;
+export const HIRE_SOLDIER = 25000;
 export const FUNDING_START = 160000, FUNDING_MIN = 80000, FUNDING_MAX = 240000;
 export const GAME_OVER_MONTHS = 3; // so viele schlechte Monate in Folge beenden die Kampagne
 // Schwelle der Monatswertung; sie steigt mit dem Monat (Monat 0 zählt nicht als schlechter Monat)

@@ -1246,4 +1246,3 @@ export function vegViewerEntries() {
 }
 // Viewer/Vorschau: Wind weiterlaufen lassen
 export function vegTick(dt) { vegUniforms.vegTime.value += dt; vegUniforms.vegFrame.value = (vegUniforms.vegFrame.value + 1) % 64; if (!vegUniforms.vegPress.value) vegUniforms.vegPress.value = whiteTex(); }
-export const __bake = bakeImpostor;

@@ -24,7 +24,7 @@ test('Daten: Prämien und Preise vollständig', () => {
   assert.deepEqual(RELAY_FROM, { freighter: 1, battleship: 1 });
   const hw = RESEARCH.find((r) => r.id === 'hyperwave');
   assert.deepEqual(hw.needs, ['Hyperwellen-Relais']);
-  assert.equal(hw.cost, 2400);
+  assert.equal(hw.cost, 3400);
 });
 
 test('missionRewards: Kopfprämie nach Art, Gefangene ×1,5', () => {
@@ -216,19 +216,19 @@ test('hyperwave: braucht das Relais, Verhör Krull ersetzt es und kürzt um 200 
   assert.equal(Game.startResearch('hyperwave'), false);
   c.artifacts['Hyperwellen-Relais'] = 1;
   assert(Game.researchAvailable().some((r) => r.id === 'hyperwave'));
-  assert.equal(Game.researchCost(hw), 2400);
+  assert.equal(Game.researchCost(hw), 3400);
   assert(Game.startResearch('hyperwave'));
   assert.equal(c.artifacts['Hyperwellen-Relais'], 0);
   // Alternative ohne Relais
   Game.newGame(); const d = Game.c;
   d.researched.push('navigation', 'drone_tech', 'verhoer_krull');
   assert(Game.researchAvailable().some((r) => r.id === 'hyperwave'));
-  assert.equal(Game.researchCost(hw), 2200);
+  assert.equal(Game.researchCost(hw), 3200);
   assert.deepEqual(Game.artifactNeededFor('Hyperwellen-Relais'), []);
   assert(Game.startResearch('hyperwave'));
-  d.research.progress = 2190; Game.tickDays(0.5); // 2195 < 2200 → noch nicht fertig
+  d.research.progress = 3190; Game.tickDays(0.5); // 3195 < 3200 → noch nicht fertig
   assert(!Game.has('hyperwave'));
-  d.research.progress = 2200 - d.scientists; Game.tickDays(1);
+  d.research.progress = 3200 - d.scientists; Game.tickDays(1);
   assert(Game.has('hyperwave') && d.finalUnlocked);
 });
 
@@ -280,7 +280,7 @@ test('migrateCampaign v3 → v4: Relais bezahlt, Fortschritt skaliert, Grenzen',
   migrateCampaign(c);
   assert.equal(c.v, 4);
   assert(c.researchPaid.hyperwave, 'laufende Dekodierung braucht das Relais nicht');
-  assert.equal(c.research.progress, 240 * 2400 / 480);
+  assert.equal(c.research.progress, 240 * 3400 / 480);
   assert.equal(c.researchProgress.plasma, 130 * 800 / 260);
   assert.equal(c.researchProgress.laser, 80 * 300 / 160);
   assert.equal(c.funding.nw, 240000); assert.equal(c.funding.ne, 80000);
@@ -290,7 +290,7 @@ test('migrateCampaign v3 → v4: Relais bezahlt, Fortschritt skaliert, Grenzen',
   migrateCampaign(d);
   assert(d.researchPaid.hyperwave); assert.equal(d.negMonths, 2);
   // idempotent
-  migrateCampaign(c); assert.equal(c.research.progress, 240 * 2400 / 480);
+  migrateCampaign(c); assert.equal(c.research.progress, 240 * 3400 / 480);
   // neue Kampagne ist bereits v4
   assert.equal(createCampaign().v, 4);
 });
