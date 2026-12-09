@@ -21,11 +21,15 @@ import { MeshBasicNodeMaterial, WebGPURenderer, Color, InstanceNode } from '../.
 // Kapazität größer als die 64-KiB-Grenze. Deshalb entscheidet hier die KAPAZITÄT (instanceMatrix.count).
 // ---------------------------------------------------------------------------------------------
 const instanceSetup = InstanceNode.prototype.setup;
+// Zusätzlich wird der Instanzmatrix-Knoten des gerade übersetzten Meshes vermerkt (__aegisIM): Die Vegetation
+// (materials.js vegetation) braucht im positionNode/normalNode den Instanz-Ursprung und die unverformte Geometrie
+// (Wind-Phase, Ausdünnung nach Abstand, Druckkarte); three legt die Instanzmatrix vor dem positionNode an.
+const stashIM = (node) => { const m = node.instanceMesh; if (m) Object.defineProperty(m, '__aegisIM', { value: node.instanceMatrixNode, configurable: true, writable: true, enumerable: false }); };
 InstanceNode.prototype.setup = function (builder) {
   const mesh = this.instanceMesh, cap = mesh?.instanceMatrix?.count ?? 0, count = mesh?.count ?? 0;
-  if (!mesh || cap <= count) return instanceSetup.call(this, builder);
+  if (!mesh || cap <= count) { const r = instanceSetup.call(this, builder); stashIM(this); return r; }
   mesh.count = cap;
-  try { return instanceSetup.call(this, builder); } finally { mesh.count = count; }
+  try { const r = instanceSetup.call(this, builder); stashIM(this); return r; } finally { mesh.count = count; }
 };
 
 // ---------------------------------------------------------------------------------------------

@@ -118,8 +118,18 @@ const VEG_FADE_F = `
 const VEG_DRY_F = 'diffuseColor.rgb = mix( diffuseColor.rgb, vec3( dot( diffuseColor.rgb, vec3( 0.3, 0.5, 0.2 ) ) ) * vec3( 1.5, 1.22, 0.7 ), vegClim.y );';
 const SNOW = 'vec3( 0.86, 0.9, 0.95 )';
 
+// WebGPU-Pfad (F4): der WebGPURenderer ignoriert onBeforeCompile → TSL-Gegenstücke aus js/gpu/materials.js (vegetation).
+// Dort fehlen nur Impostoren und der Tiefen-Vor-Durchlauf des Laubs; beides wird im WebGPU-Pfad gar nicht erst angelegt (gpuPath).
+const gpuPath = () => !!globalThis.__aegisGpu;
+const HOOK_KIND = new Map();
 function hook(mat, key, fn, defines) {
   if (defines) mat.defines = { ...(mat.defines || {}), ...defines };
+  const gpu = globalThis.__aegisGpu?.materials;
+  if (gpu?.vegetation && HOOK_KIND.has(fn)) {
+    gpu.vegetation(mat, HOOK_KIND.get(fn), key, vegUniforms);
+    mat.userData.shared = true;
+    return patchFog(mat);
+  }
   mat.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, vegUniforms); fn(sh); };
   mat.customProgramCacheKey = () => 'veg-' + key + JSON.stringify(mat.defines || {});
   mat.userData.shared = true; // über Einsätze hinweg geteilt (tactical.dispose lässt sie stehen)
@@ -219,6 +229,8 @@ function grassHook(sh) {
     .replace('#include <normal_fragment_begin>', NOFLIP_NORMAL)
     .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + VEG_DRY_F.replace('vegClim.y', 'vegClim.y * 0.7'));
 }
+
+HOOK_KIND.set(leafHook, 'leaf').set(solidHook, 'solid').set(grassHook, 'grass');
 
 // ======================= Materialien (einmal je Sitzung) =======================
 const _mat = {};
@@ -631,7 +643,7 @@ export function vegKit(type, variant = 0) {
   const build = (lod) => (type === 'pine' ? buildPine(seed, lod) : type === 'palm' ? buildPalm(seed, lod) : buildBroad(type, seed, lod));
   const mk = (b) => {
     const parts = [{ geo: b.wood, mat: barkMat(b.bark), leaf: false }];
-    if (b.leaf) parts.push({ geo: b.leaf, mat: leafMat(b.leafKind), eq: leafEq(b.leafKind), leaf: true });
+    if (b.leaf) parts.push({ geo: b.leaf, mat: leafMat(b.leafKind), eq: gpuPath() ? null : leafEq(b.leafKind), leaf: true }); // WebGPU: ein Durchgang (EqualDepth ohne invariant → Löcher)
     return parts;
   };
   const b0 = build(0), b1 = build(1);
@@ -825,7 +837,7 @@ function tuftGeo(blades, seed) {
     for (let r = 0; r <= rows; r++) {
       const t = r / rows, y = h * t, out = off + lean * h * t * t * 1.3, cx = dx * out, cz = dz * out, w = w0 * (1 - t * 0.85), k = (0.42 + 0.72 * t) * tint;
       const cr = k * (1 + 0.12 * t), cg = k, cb = k * (0.9 - 0.25 * t);
-      if (r === rows) G.vert(cx, y, cz, 0, 0, 0, 0.5, 1, cr, cg, cb);
+      if (r === rows) G.vert(cx, y, cz, 0, 1, 0, 0.5, 1, cr, cg, cb); // Spitze: gültige Normale (WebGL2 ersetzt sie im Shader, unter WebGPU wäre (0,0,0) → NaN)
       else { G.vert(cx - wx * w, y, cz - wz * w, -wx, 0, -wz, 0, t, cr, cg, cb); G.vert(cx + wx * w, y, cz + wz * w, wx, 0, wz, 1, t, cr, cg, cb); }
     }
     for (let r = 0; r < rows - 1; r++) { const q = base + r * 2; G.quad(q, q + 1, q + 3, q + 2); }
@@ -983,7 +995,7 @@ export class Vegetation {
       G.vert(x - 0.006, 0, z, -1, 0, 0, 0, 0, 0.25 * k, 0.45 * k, 0.15 * k); G.vert(x + 0.006, 0, z, 1, 0, 0, 1, 0, 0.25 * k, 0.45 * k, 0.15 * k);
       G.vert(x + tilt + 0.004, h, z, 1, 0, 0, 1, 0.9, 0.3, 0.5, 0.18); G.vert(x + tilt - 0.004, h, z, -1, 0, 0, 0, 0.9, 0.3, 0.5, 0.18);
       G.quad(b, b + 1, b + 2, b + 3);
-      const c = G.vert(x + tilt, h + 0.012, z, 0, 0, 0, 0.5, 1, 1.0, 0.85, 0.25), r = 0.034;
+      const c = G.vert(x + tilt, h + 0.012, z, 0, 1, 0, 0.5, 1, 1.0, 0.85, 0.25), r = 0.034;
       const ring = []; for (let i = 0; i < 6; i++) { const a = i * 1.047; ring.push(G.vert(x + tilt + Math.cos(a) * r, h + 0.002 + Math.sin(a * 2) * 0.004, z + Math.sin(a) * r, Math.cos(a) * 0.3, 0, Math.sin(a) * 0.3, 0.5, 1, 1.6, 1.6, 1.6)); }
       for (let i = 0; i < 6; i++) G.i.push(c, ring[(i + 1) % 6], ring[i]);
     };
@@ -1204,6 +1216,7 @@ export class Vegetation {
     if (this._epoch !== _texEpoch) { this._epoch = _texEpoch; live = true; } // Textur nachgeladen → Standbild erneuern
     for (const s of this.sets) {
       const kit = s.kit;
+      if (kit.imp == null && gpuPath()) kit.imp = false; // WebGPU: keine Impostoren (Billboard nur als GLSL) → ferne Bäume bleiben LOD 1
       if (!baked && !kit.imp && _pending === 0 && eng.renderer && kit.imp !== false) {
         try { bakeImpostor(kit, eng.renderer); } catch (e) { console.warn('AEGIS: Impostor fehlgeschlagen', e); kit.imp = false; }
         baked = true;

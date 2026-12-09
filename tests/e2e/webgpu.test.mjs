@@ -176,6 +176,74 @@ test('WebGPU: Menü, Weltkarte, Basis, Abfangkampf und Bodenkampf laufen ohne pa
   await ctx.close();
 });
 
+// F5: Vegetation im WebGPU-Pfad. Vorher (nur onBeforeCompile-Haken) war Gras/Laub unter WebGPU schwarz gesprenkelt
+// (Nullnormale der Halmspitze → NaN, Laub im EqualDepth-Durchgang mit Löchern) und ferne Bäume (Impostoren) fehlten.
+// Prüfung: dichtes Waldstück von oben, HUD ausgeblendet – Anteil fast schwarzer Pixel im Bodenbereich unter 1 %.
+test('WebGPU: Wald-Einsatz – Gras und Laub ohne schwarze Flächen, Vegetation über TSL', { skip: !HAS_GPU && 'kein WebGPU', timeout: 1800000 }, async () => {
+  const { page, ctx, errors } = await open('?gfx=webgpu');
+  const warns = [];
+  page.on('console', (m) => { const t = m.text(); if (/AttributeNode|NormalNode|TSL|Vegetation|Impostor/.test(t)) warns.push(t.slice(0, 200)); });
+  assert.equal((await info(page)).engine, 'webgpu');
+  await page.evaluate(() => { window.__aegis.settings.dynamicRes = false; });
+  await page.click('text=Neues Spiel');
+  await page.waitForFunction(() => window.__aegis?.geo && window.__aegis.Game.c, null, { timeout: 90000 });
+  await page.evaluate(async () => {
+    document.querySelectorAll('.modal-backdrop [data-close]').forEach((b) => b.click());
+    document.querySelector('.modal-foot .btn')?.click();
+    const g = window.__aegis.geo, G = window.__aegis.Game, ll = g.randomLand(0.02, 0.2);
+    G.c.base = { lat: ll.lat, lon: ll.lon, name: 'A', region: 'nw' }; g.buildBaseMarker();
+    (await import('./js/util.js')).setSeed(7);
+    g.hooks.startMission({ site: { id: 'x', kind: 'crash', name: 'T', ufoType: 'scout', region: 'nw' }, squad: G.c.soldiers.slice(0, 6), night: false, biome: 'forest' });
+  });
+  const t0 = Date.now();
+  await page.waitForFunction(() => window.__aegis.tac?.units?.length > 0, null, { timeout: 1200000 });
+  console.log(`# WebGPU-Waldeinsatz aufgebaut: ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  // dichtestes 10×10-Fenster mit Bäumen anfahren, alles aufdecken, HUD ausblenden
+  const view = await page.evaluate(() => {
+    const t = window.__aegis.tac, m = t.map, TREES = ['tree', 'pine', 'birch', 'oak', 'palm', 'deadtree'];
+    let best = [m.W >> 1, m.H >> 1], bn = -1;
+    for (let y0 = 0; y0 <= m.H - 10; y0++) for (let x0 = 0; x0 <= m.W - 10; x0++) {
+      let n = 0; for (let y = y0; y < y0 + 10; y++) for (let x = x0; x < x0 + 10; x++) { const c = m.at(x, y); if (c.wall && TREES.includes(c.wall.type)) n++; }
+      if (n > bn) { bn = n; best = [x0 + 5, y0 + 5]; }
+    }
+    t.vis.fill(1); t.explored.fill(1);
+    const p = t.cellPos(best[0], best[1]), v = { x: p.x, z: p.z, yaw: 0.6, pitch: 1.35, dist: 40 };
+    Object.assign(t.camT, v); Object.assign(t.cam, v);
+    const cv = window.__aegis.engine.renderer.domElement;
+    for (const el of document.body.querySelectorAll('*')) if (el !== cv && !el.contains(cv)) el.style.visibility = 'hidden';
+    t.engine.invalidate?.(); t.engine.resetHistory?.();
+    return { trees: bn, veg: t.veg?.stats?.(), imp: t.veg?.sets.map((s) => s.kit.imp) };
+  });
+  assert.ok(view.trees >= 8, 'Waldstück gefunden: ' + view.trees);
+  assert.ok(view.veg && view.veg.grass > 1000, 'Gras angelegt');
+  await page.waitForTimeout(1500); await frames(page, 8, 300000);
+  const veg = await page.evaluate(() => window.__aegis.tac.veg.stats());
+  assert.equal(veg.trees[2], 0, 'keine Impostoren im WebGPU-Pfad (ferne Bäume bleiben LOD 1)');
+  assert.ok(veg.trees[0] + veg.trees[1] > 20, 'Bäume sichtbar: ' + JSON.stringify(veg.trees));
+  assert.equal(await page.evaluate(() => window.__aegis.tac.scene.children.some((o) => o.userData?.pre)), false, 'kein Tiefen-Vor-Durchlauf (EqualDepth) im WebGPU-Pfad');
+  const png = await page.screenshot({ timeout: 120000 });
+  fs.mkdirSync(SHOTS, { recursive: true }); fs.writeFileSync(path.join(SHOTS, 'webgpu-forest.png'), png);
+  const px = await page.evaluate(async (b64) => {
+    const img = await createImageBitmap(await (await fetch('data:image/png;base64,' + b64)).blob());
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+    const x0 = Math.round(img.width * 0.1), x1 = Math.round(img.width * 0.9), y0 = Math.round(img.height * 0.12), y1 = Math.round(img.height * 0.68);
+    const d = g.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+    let dark = 0, n = 0, sum = 0;
+    for (let i = 0; i < d.length; i += 4) { const mx = Math.max(d[i], d[i + 1], d[i + 2]); if (mx < 30) dark++; sum += mx; n++; }
+    return { dark: dark / n, mean: sum / n };
+  }, png.toString('base64'));
+  console.log(`# WebGPU-Wald: fast schwarze Pixel ${(px.dark * 100).toFixed(2)} %, mittlere Helligkeit ${px.mean.toFixed(0)}`);
+  assert.ok(px.mean > 50, 'Bild nicht leer/dunkel: ' + px.mean);
+  assert.ok(px.dark < 0.01, `zu viele fast schwarze Pixel im Bodenbereich: ${(px.dark * 100).toFixed(2)} %`);
+  const i = await info(page);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(i.gpuErrors, []);
+  assert.equal(i.engine, 'webgpu');
+  assert.deepEqual(warns, [], 'TSL-Warnungen der Vegetation');
+  await ctx.close();
+});
+
 test('WebGPU: AegisGfx.fail() im laufenden Spiel → Neuladen in WebGL2, Einstellung bleibt, Hinweis erscheint', { skip: !HAS_GPU && 'kein WebGPU' }, async () => {
   const { page, ctx, errors } = await open('', () => { try { if (!localStorage.getItem('aegis_settings_v1')) localStorage.setItem('aegis_settings_v1', JSON.stringify({ gfxApi: 'webgpu' })); } catch { /* */ } });
   assert.equal((await info(page)).engine, 'webgpu');
