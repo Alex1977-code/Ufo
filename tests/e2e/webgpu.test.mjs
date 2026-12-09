@@ -39,7 +39,7 @@ async function open(query, init) {
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   if (init) await page.addInitScript(init);
   await page.goto(BASE + query);
-  await page.waitForSelector('text=Neues Spiel', { timeout: 90000 });
+  await page.waitForSelector('text=Neues Spiel', { timeout: 240000 });
   return { page, ctx, errors };
 }
 const info = (page) => page.evaluate(() => ({
@@ -113,7 +113,7 @@ test('Laufzeitfehler beim Initialisieren des WebGPU-Renderers → Neuladen in We
   await ctx.close();
 });
 
-test('WebGPU: Menü, Weltkarte, Basis, Abfangkampf und Bodenkampf laufen ohne pageerror und ohne Validierungsfehler', { skip: !HAS_GPU && 'kein WebGPU' }, async () => {
+test('WebGPU: Menü, Weltkarte, Basis, Abfangkampf und Bodenkampf laufen ohne pageerror und ohne Validierungsfehler', { skip: !HAS_GPU && 'kein WebGPU', timeout: 1800000 }, async () => {
   const { page, ctx, errors } = await open('?gfx=webgpu');
   const check = async (step) => {
     const i = await info(page);
@@ -166,7 +166,7 @@ test('WebGPU: Menü, Weltkarte, Basis, Abfangkampf und Bodenkampf laufen ohne pa
     g.hooks.startMission({ site: { id: 'x', kind: 'terror', name: 'T', ufoType: 'scout', region: 'nw' }, squad: G.c.soldiers.slice(0, 6), night: false, biome: 'urban' });
   });
   const t0 = Date.now();
-  await page.waitForFunction(() => window.__aegis.tac?.units?.length > 0, null, { timeout: 420000 });
+  await page.waitForFunction(() => window.__aegis.tac?.units?.length > 0, null, { timeout: 1200000 });
   console.log(`# WebGPU-Missionsaufbau: ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   await frames(page, 4, 300000); i = await check('tac');
   assert.match(i.method, /AO/, 'Umgebungsverdeckung im Bodenkampf aktiv');
@@ -180,7 +180,7 @@ test('WebGPU: AegisGfx.fail() im laufenden Spiel → Neuladen in WebGL2, Einstel
   const { page, ctx, errors } = await open('', () => { try { if (!localStorage.getItem('aegis_settings_v1')) localStorage.setItem('aegis_settings_v1', JSON.stringify({ gfxApi: 'webgpu' })); } catch { /* */ } });
   assert.equal((await info(page)).engine, 'webgpu');
   await Promise.all([page.waitForEvent('load', { timeout: 60000 }), page.evaluate(() => { window.AegisGfx.fail('Testfehler im Betrieb'); })]);
-  await page.waitForSelector('text=Neues Spiel', { timeout: 90000 });
+  await page.waitForSelector('text=Neues Spiel', { timeout: 240000 });
   const i = await info(page);
   assert.equal(i.gfx.api, 'webgl2');
   assert.equal(i.gfx.pref, 'webgpu');

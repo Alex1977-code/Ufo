@@ -625,7 +625,7 @@ export class Engine {
   initGpu(gpu) {
     const p = this.gpu = new gpu.Pipeline(this.renderer);
     this.gpuRuntime = gpu;
-    this._gpuErrors = 0; this._gpuFrames = 0;
+    this._gpuErrors = 0; this._gpuFrames = 0; this._gpuPending = 0;
     this.composer = null;
     this.renderPass = { scene: this.scene, camera: this.camera, enabled: false };
     this.tsrScene = { scene: this.scene, camera: this.camera, enabled: false, rt: { width: 2, height: 2 } };
@@ -1086,6 +1086,10 @@ export class Engine {
     this.endJitter();
     if (temporal) this._historyValid = true;
     this._gpuFrames++;
+    // Gegendruck: merken, bis die GPU dieses Bild abgearbeitet hat (siehe tick())
+    this._gpuPending++;
+    const done = () => { this._gpuPending = Math.max(0, this._gpuPending - 1); };
+    this.gpuRuntime.device.queue.onSubmittedWorkDone().then(done, done);
   }
 
   // ---------------------------------------------------------------------------
@@ -1195,6 +1199,10 @@ export class Engine {
   tick(now) {
     if (this._last == null) this._last = now - 1000 / 60;
     if (this.paused) { this._last = now; this.powerState = 'paused'; this._nextDue = 0; return; }
+    // WebGPU: Befehle werden asynchron abgearbeitet. Ist die GPU langsamer als die Bildwiederholrate, würden sich sonst
+    // Bilder stauen (wachsende Latenz, und die dynamische Auflösung sähe weiterhin „schnelle“ Bilder). Höchstens zwei
+    // Bilder gleichzeitig unterwegs – dt läuft weiter auf, die Messung zeigt damit den echten Durchsatz.
+    if (this.gpu && this._gpuPending >= 2) return;
     this.pollPadActivity(now);
     if (!this.sceneCalm(now)) { this._calmSince = now; this._stillFrames = 0; }
     const state = now - this._calmSince < CALM_HOLD_MS ? 'full' : this._stillFrames >= this.stillFramesNeeded() ? 'still' : 'idle';
