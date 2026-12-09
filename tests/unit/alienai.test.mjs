@@ -10,7 +10,7 @@ import { setSeed } from '../../js/util.js';
 // Welt ohne Zufall in der Bewertung (noise/blunder 0); Würfel der Regeln über setSeed fest
 function world(rows, { level = 2, params = {}, kind = 'crash', night = false, seed = 7 } = {}) {
   setSeed(seed);
-  return new SimWorld({ site: { kind, ufoType: 'scout' }, map: testMap(rows, { night, kind }), squad: [], noSpawn: true, ai: { level, params: { noise: 0, blunder: 0, ...params } } });
+  return new SimWorld({ site: { kind, ufoType: 'scout' }, map: testMap(rows, { night, kind }), squad: [], noSpawn: true, ai: { level, params: level ? { noise: 0, blunder: 0, peek: 1, ...params } : params } });
 }
 const soldier = (w, x, y, o = {}) => w.addUnit({ team: 'player', name: 'S', x, y, hp: 40, tu: 55, acc: 60, react: 50, armor: 0, weapon: 'rifle', load: { id: 'mag', rounds: 24 }, belt: [], obj: stubObj(), sight: w.map.night ? 12 : 20, ...o });
 // Alien-Runde ausführen und alle KI-Aktionen mitschreiben
