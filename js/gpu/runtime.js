@@ -1,0 +1,73 @@
+// WebGPU-Laufzeit (F4): legt den WebGPURenderer an, prüft ihn mit einem echten three-Bild und stellt die
+// WebGPU-Bausteine unter globalThis.__aegisGpu bereit. Die übrigen Module (engine.js, models.js, environment.js …)
+// fragen nur `globalThis.__aegisGpu` ab – ist es leer, läuft der unveränderte WebGL2-Pfad.
+import * as THREE from 'three';
+import { GpuPipeline } from './pipeline.js';
+import * as materials from './materials.js';
+import * as envGpu from './environment-gpu.js';
+import { bakeGLSL, bakeToTexture } from './glbake.js';
+import './shaderports.js';
+
+// Ein Bild mit beleuchtetem PBR-Material in ein Renderziel zeichnen und zurücklesen (deckt Node-Aufbau,
+// Pipeline-Erzeugung, Renderziele und Rücklesen ab – deutlich mehr als der Roh-Selbsttest in gfxboot.js).
+async function selfTestFrame(renderer) {
+  const scene = new THREE.Scene();
+  const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 10);
+  cam.position.set(0, 0, 2);
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(1.2, 12, 8), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 }));
+  scene.add(mesh, new THREE.AmbientLight(0xffffff, 1.5));
+  const light = new THREE.DirectionalLight(0xffffff, 3); light.position.set(0, 0, 3); scene.add(light);
+  const rt = new THREE.RenderTarget(8, 8, { depthBuffer: true });
+  try {
+    renderer.setRenderTarget(rt);
+    renderer.render(scene, cam);
+    renderer.setRenderTarget(null);
+    const px = await renderer.readRenderTargetPixelsAsync(rt, 0, 4, 8, 1); // eine Zeile (three r170 liest mehrzeilige Teilbereiche fehlerhaft)
+    const lum = px[12] + px[13] + px[14];
+    if (!(lum > 30)) throw new Error('Selbsttest-Bild ist schwarz (' + Array.from(px.slice(12, 16)).join(',') + ')');
+  } finally {
+    renderer.setRenderTarget(null);
+    rt.dispose(); mesh.geometry.dispose(); mesh.material.dispose();
+  }
+}
+
+// three r170 bindet für Tiefentexturen ohne Vergleichsfunktion (Tiefe lesen in GTAO, SSR, TSR) einen Sampler vom
+// Layout-Typ „filtering“. Aktuelle WebGPU-Implementierungen lehnen diese Paarung ab („TextureSampleType::Depth …
+// used with a Filtering sampler“). Korrektur an der einzigen Stelle, durch die alle Layouts laufen: Sampler direkt
+// vor einer Tiefentextur werden „non-filtering“ (Tiefentexturen sind in three ohnehin NearestFilter).
+function patchDepthSamplers(device) {
+  const create = device.createBindGroupLayout.bind(device);
+  device.createBindGroupLayout = (desc) => {
+    const e = desc?.entries || [];
+    for (let i = 0; i + 1 < e.length; i++) {
+      if (e[i].sampler && e[i].sampler.type === undefined && e[i + 1].texture?.sampleType === 'depth') e[i].sampler.type = 'non-filtering';
+    }
+    return create(desc);
+  };
+}
+
+export async function initGpu() {
+  const renderer = new THREE.WebGPURenderer({ antialias: false, powerPreference: 'high-performance', alpha: false });
+  await renderer.init();
+  if (!renderer.backend?.isWebGPUBackend) throw new Error('three hat kein WebGPU-Backend erhalten');
+  const device = renderer.backend.device;
+  patchDepthSamplers(device);
+  const gpu = {
+    api: 'webgpu', renderer, device, Pipeline: GpuPipeline, materials, env: envGpu, bakeGLSL, bakeToTexture,
+    errors: [], // unbehandelte WebGPU-Validierungsfehler (für Tests/Diagnose)
+    lost: false,
+  };
+  device.addEventListener?.('uncapturederror', (ev) => {
+    const msg = String(ev?.error?.message || ev).slice(0, 400);
+    if (gpu.errors.length < 50) gpu.errors.push(msg);
+    console.warn('AEGIS/WebGPU: Validierungsfehler', msg);
+  });
+  device.lost?.then((info) => {
+    if (info?.reason === 'destroyed') return;
+    gpu.lost = true;
+    globalThis.AegisGfx?.fail('WebGPU-Gerät verloren' + (info?.message ? ': ' + info.message : ''));
+  });
+  globalThis.__aegisGpu = gpu; // vor dem Selbsttest: der Zweit-Renderer-Ersatz und Materialien greifen darauf zu
+  try { await selfTestFrame(renderer); } catch (e) { globalThis.__aegisGpu = null; try { renderer.dispose(); } catch { /* */ } throw e; }
+  return gpu;
+}

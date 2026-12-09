@@ -509,6 +509,7 @@ export const fogUniforms = {
 // Figuren, PBR-Boden) und dessen Programm-Schlüssel bleiben erhalten und laufen vorher.
 export function patchFog(mat) {
   if (!mat || mat.userData.fogPatched) return mat;
+  if (globalThis.__aegisGpu) return globalThis.__aegisGpu.materials.patchFog(mat, fogUniforms); // WebGPU (F4): TSL-Fassung, js/gpu/materials.js
   mat.userData.fogPatched = true;
   const prev = Object.prototype.hasOwnProperty.call(mat, 'onBeforeCompile') ? mat.onBeforeCompile : null;
   const prevKey = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey : null;

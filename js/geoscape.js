@@ -70,7 +70,8 @@ export class Geoscape {
       gl_FragColor = vec4(cl, cl, cl, 1.0);`, c.worldSeed);
     // Höhenkarte für Spiellogik (Land/Wasser) auslesen
     this.hmData = new Uint8Array(this.hmW * this.hmH * 4);
-    this.engine.renderer.readRenderTargetPixels(this.hmRT, 0, 0, this.hmW, this.hmH, this.hmData);
+    if (this.hmRT.isBakedMap) this.hmData.set(this.hmRT.data); // WebGPU-Pfad: Karte kommt aus dem GLSL-Hilfskontext (js/gpu/glbake.js)
+    else this.engine.renderer.readRenderTargetPixels(this.hmRT, 0, 0, this.hmW, this.hmH, this.hmData);
 
     // Sterne
     const sg = new THREE.BufferGeometry();
@@ -219,14 +220,18 @@ export class Geoscape {
   }
 
   bakeMap(w, h, body, seed) {
+    const fragment = `precision highp float; uniform vec3 seed; varying vec2 vUv; ${NOISE_GLSL}
+        void main(){ float lon = (vUv.x - 0.5) * 6.2831853; float lat = (vUv.y - 0.5) * 3.14159265;
+        vec3 dir = vec3(cos(lat) * cos(lon), sin(lat), -cos(lat) * sin(lon)); ${body} }`;
+    // WebGPU (F4): derselbe GLSL-Shader rechnet im WebGL2-Hilfskontext → bitgleiche Welt, synchrones Rücklesen
+    const gpu = globalThis.__aegisGpu;
+    if (gpu) return gpu.bakeToTexture(w, h, fragment, { seed });
     const rt = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, wrapS: THREE.RepeatWrapping, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
     rt.texture.wrapS = THREE.RepeatWrapping;
     const mat = new THREE.ShaderMaterial({
       uniforms: { seed: { value: new THREE.Vector3(...seed) } },
       vertexShader: HM_VERT,
-      fragmentShader: `precision highp float; uniform vec3 seed; varying vec2 vUv; ${NOISE_GLSL}
-        void main(){ float lon = (vUv.x - 0.5) * 6.2831853; float lat = (vUv.y - 0.5) * 3.14159265;
-        vec3 dir = vec3(cos(lat) * cos(lon), sin(lat), -cos(lat) * sin(lon)); ${body} }`,
+      fragmentShader: fragment,
       depthTest: false, depthWrite: false,
     });
     const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
