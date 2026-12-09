@@ -11,8 +11,8 @@ import {
   attribute, uv, materialColor, materialRoughness, materialOpacity, materialEmissive, bumpMap, normalMap, Fn, floor, fract,
   positionViewDirection, transformedNormalView, abs, dot, pow, varying, diffuseColor, materialMetalness, max, normalize,
   transformDirection, cameraViewMatrix, instancedDynamicBufferAttribute, modelViewMatrix, materialReference, sin, cos, ivec2,
-  positionGeometry, normalGeometry, cameraPosition, modelWorldMatrix, modelWorldMatrixInverse, transformNormal, transformNormalToView,
-  normalView, faceDirection, screenCoordinate, transformedNormalWorld, distance, length, Discard, saturate,
+  positionGeometry, normalGeometry, cameraPosition, modelWorldMatrix, transformNormal, transformNormalToView,
+  normalView, faceDirection, screenCoordinate, transformedNormalWorld, distance, length, Discard, saturate, mat3,
 } from 'three/tsl';
 
 const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
@@ -323,7 +323,8 @@ export const pcssShadowFilter = Fn(({ depthTexture, shadowCoord, shadow }) => {
 // Nicht portiert (dokumentiert in orchestrator/fable/F5-fix-veg.md): Impostoren (im WebGPU-Pfad bleibt LOD 1)
 // und der Tiefen-Vor-Durchlauf des Laubs (EqualDepth) – vegetation.js nutzt beides nur unter WebGL2.
 // Instanz-Ursprung: three-gpu.js vermerkt den Instanzmatrix-Knoten am Mesh (__aegisIM), bevor der positionNode
-// gebaut wird. Verschiebungen werden wie im GLSL in Weltkoordinaten addiert (Mesh-Matrix i. d. R. Einheitsmatrix).
+// gebaut wird. Die Fn-Knoten tragen deshalb einen festen Typ: sonst ruft schon die Typbestimmung (beim Anlegen der
+// Zuweisung, vor InstanceNode.setup) den Rumpf auf und der Knoten fehlt.
 // ---------------------------------------------------------------------------------------------
 const ZERO = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
 ZERO.needsUpdate = true;
@@ -339,11 +340,22 @@ function vegNodes(U) {
   return _veg;
 }
 const hasAttr = (builder, name) => !!builder.geometry?.hasAttribute?.(name);
-const instM = (builder) => (builder.object?.isInstancedMesh ? builder.object.__aegisIM || null : null);
+let _imWarned = false;
+const instM = (builder) => {
+  const o = builder.object;
+  if (!o?.isInstancedMesh) return null;
+  if (!o.__aegisIM && !_imWarned) { _imWarned = true; console.warn('AEGIS/WebGPU: Vegetation ohne Instanzmatrix-Knoten', o.name || o.id); }
+  return o.__aegisIM || null;
+};
 // Instanz-Ursprung in Weltkoordinaten (GLSL: (modelMatrix · instanceMatrix)[3].xyz)
 const vegOrigin = (IM) => (IM ? modelWorldMatrix.mul(IM.mul(vec4(0.0, 0.0, 0.0, 1.0))) : modelWorldMatrix.mul(vec4(0.0, 0.0, 0.0, 1.0))).xyz;
-// Objektraum-Position → Raum nach der Instanzierung (= positionLocal), plus Welt-Verschiebung d
-const vegPlace = (IM, p, d) => (IM ? IM.mul(vec4(p, 1.0)).xyz : p).add(modelWorldMatrixInverse.mul(vec4(d, 0.0)).xyz);
+// positionNode liegt im Objektraum VOR der Instanzierung (InstanceNode hängt seine Zuweisung erst beim Bauen an).
+// Welt-Verschiebung d → Objektraum wie im GLSL: (d · R) / |Spalten|² mit R = mat3(modelMatrix · instanceMatrix)
+const vegPlace = (IM, p, d) => {
+  const m = mat3(IM ? modelWorldMatrix.mul(IM) : modelWorldMatrix).toVar();
+  const c0 = m[0], c1 = m[1], c2 = m[2];
+  return p.add(vec3(dot(d, c0).div(dot(c0, c0)), dot(d, c1).div(dot(c1, c1)), dot(d, c2).div(dot(c2, c2))));
+};
 
 let _windPos = null, _grassPos = null, _grassNrm = null, _leafNrm = null;
 // VEG_BEGIN_V: Baum schwankt als Ganzes (Phase aus dem Instanz-Ursprung), Laub flattert (aVeg.x Phase, aVeg.y Stärke)
@@ -359,7 +371,7 @@ function windPos(V) {
     const d = vec3(V.wind.x, 0.0, V.wind.y).mul(g.mul(V.wind.z).mul(h).mul(0.16))
       .add(vec3(sin(t.mul(2.3).add(aV.x)), sin(t.mul(3.1).add(aV.x.mul(1.3))).mul(0.6), cos(t.mul(2.7).add(aV.x.mul(0.7)))).mul(f.mul(0.04)));
     return vegPlace(IM, p, d);
-  })());
+  }, 'vec3')());
 }
 // grassHook (Vertex): Ausdünnung, Verbreiterung, Druck/Brand, Wind
 function grassPos(V) {
@@ -381,7 +393,7 @@ function grassPos(V) {
     const w = V.wind.xy.mul(g.mul(0.085)).add(vec2(sin(t.mul(3.1).add(O.x.mul(2.1)).add(rnd.mul(6.0))), cos(t.mul(2.7).add(O.z.mul(1.7)))).mul(0.012)).toVar();
     const d = vec3(w.x, length(w).mul(-0.35), w.y).mul(vt.mul(vt).mul(V.wind.z).mul(float(1.0).sub(P.r)).mul(vis));
     return vegPlace(IM, tr, d);
-  })());
+  }, 'vec3')());
 }
 // Büschel-Normale (GLSL: objectNormal = normalize(position.x·1.2, 1, position.z·1.2)), ohne Rückseiten-Umkehr
 // (transformedNormalView = normalNode · faceDirection → die zweite Multiplikation hebt die Umkehr auf)
@@ -391,7 +403,7 @@ function grassNormal() {
     const n = normalize(vec3(p.x.mul(1.2), 1.0, p.z.mul(1.2)));
     const nl = IM ? transformNormal(n, IM) : n;
     return varying(transformNormalToView(nl), 'v_vegGrassN').normalize().mul(faceDirection);
-  })());
+  }, 'vec3')());
 }
 const leafNormal = () => (_leafNrm ||= normalView.mul(faceDirection));
 const SNOW = vec3(0.86, 0.9, 0.95);
@@ -433,7 +445,7 @@ export function vegetation(mat, kind, key, U) {
     // Schatten mit Alpha-Test (der WebGPU-Renderer nutzt customDepthMaterial nicht, sondern material.shadowNode)
     if (mat.map) {
       const map = mat.map, at = mat.alphaTest || 0.42;
-      mat.shadowNode = Fn(() => { Discard(texture(map, uv()).a.lessThanEqual(at)); return vec4(0.0, 0.0, 0.0, 1.0); })();
+      mat.shadowNode = Fn(() => { Discard(texture(map, uv()).a.lessThanEqual(at)); return vec4(0.0, 0.0, 0.0, 1.0); }, 'vec4')();
     }
   } else if (kind === 'solid') {
     if (defs.VEG_STATIC === undefined) mat.positionNode = windPos(V);

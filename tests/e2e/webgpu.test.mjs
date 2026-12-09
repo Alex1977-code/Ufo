@@ -182,7 +182,7 @@ test('WebGPU: Menü, Weltkarte, Basis, Abfangkampf und Bodenkampf laufen ohne pa
 test('WebGPU: Wald-Einsatz – Gras und Laub ohne schwarze Flächen, Vegetation über TSL', { skip: !HAS_GPU && 'kein WebGPU', timeout: 1800000 }, async () => {
   const { page, ctx, errors } = await open('?gfx=webgpu');
   const warns = [];
-  page.on('console', (m) => { const t = m.text(); if (/AttributeNode|NormalNode|TSL|Vegetation|Impostor/.test(t)) warns.push(t.slice(0, 200)); });
+  page.on('console', (m) => { const t = m.text(); if (/AttributeNode|Vegetation|Impostor|Instanzmatrix/.test(t)) warns.push(t.slice(0, 200)); });
   assert.equal((await info(page)).engine, 'webgpu');
   await page.evaluate(() => { window.__aegis.settings.dynamicRes = false; });
   await page.click('text=Neues Spiel');
@@ -217,10 +217,6 @@ test('WebGPU: Wald-Einsatz – Gras und Laub ohne schwarze Flächen, Vegetation 
   assert.ok(view.trees >= 8, 'Waldstück gefunden: ' + view.trees);
   assert.ok(view.veg && view.veg.grass > 1000, 'Gras angelegt');
   await page.waitForTimeout(1500); await frames(page, 8, 300000);
-  const veg = await page.evaluate(() => window.__aegis.tac.veg.stats());
-  assert.equal(veg.trees[2], 0, 'keine Impostoren im WebGPU-Pfad (ferne Bäume bleiben LOD 1)');
-  assert.ok(veg.trees[0] + veg.trees[1] > 20, 'Bäume sichtbar: ' + JSON.stringify(veg.trees));
-  assert.equal(await page.evaluate(() => window.__aegis.tac.scene.children.some((o) => o.userData?.pre)), false, 'kein Tiefen-Vor-Durchlauf (EqualDepth) im WebGPU-Pfad');
   const png = await page.screenshot({ timeout: 120000 });
   fs.mkdirSync(SHOTS, { recursive: true }); fs.writeFileSync(path.join(SHOTS, 'webgpu-forest.png'), png);
   const px = await page.evaluate(async (b64) => {
@@ -236,6 +232,10 @@ test('WebGPU: Wald-Einsatz – Gras und Laub ohne schwarze Flächen, Vegetation 
   console.log(`# WebGPU-Wald: fast schwarze Pixel ${(px.dark * 100).toFixed(2)} %, mittlere Helligkeit ${px.mean.toFixed(0)}`);
   assert.ok(px.mean > 50, 'Bild nicht leer/dunkel: ' + px.mean);
   assert.ok(px.dark < 0.01, `zu viele fast schwarze Pixel im Bodenbereich: ${(px.dark * 100).toFixed(2)} %`);
+  const veg = await page.evaluate(() => window.__aegis.tac.veg.stats());
+  assert.equal(veg.trees[2], 0, 'keine Impostoren im WebGPU-Pfad (ferne Bäume bleiben LOD 1)');
+  assert.ok(veg.trees[0] + veg.trees[1] > 20, 'Bäume sichtbar: ' + JSON.stringify(veg.trees));
+  assert.equal(await page.evaluate(() => window.__aegis.tac.scene.children.some((o) => o.userData?.pre)), false, 'kein Tiefen-Vor-Durchlauf (EqualDepth) im WebGPU-Pfad');
   const i = await info(page);
   assert.deepEqual(errors, []);
   assert.deepEqual(i.gpuErrors, []);

@@ -23,7 +23,7 @@ import { MeshBasicNodeMaterial, WebGPURenderer, Color, InstanceNode } from '../.
 const instanceSetup = InstanceNode.prototype.setup;
 // Zusätzlich wird der Instanzmatrix-Knoten des gerade übersetzten Meshes vermerkt (__aegisIM): Die Vegetation
 // (materials.js vegetation) braucht im positionNode/normalNode den Instanz-Ursprung und die unverformte Geometrie
-// (Wind-Phase, Ausdünnung nach Abstand, Druckkarte); three legt die Instanzmatrix vor dem positionNode an.
+// (Wind-Phase, Ausdünnung nach Abstand, Druckkarte). InstanceNode.setup läuft beim Bauen vor dem positionNode-Rumpf.
 const stashIM = (node) => { const m = node.instanceMesh; if (m) Object.defineProperty(m, '__aegisIM', { value: node.instanceMatrixNode, configurable: true, writable: true, enumerable: false }); };
 InstanceNode.prototype.setup = function (builder) {
   const mesh = this.instanceMesh, cap = mesh?.instanceMatrix?.count ?? 0, count = mesh?.count ?? 0;
