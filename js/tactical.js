@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { generateMap, WALLS } from './tacmap.js';
 import { TILE, propParts, patchFog, fogUniforms, makeSoldier, makeAlien, makeCivilian, makeTransport, textures, FACADES, atlasTile, makeRoof, releaseTextures, makeWater } from './models.js';
 import { canvasTexture } from './engine.js';
+import { Vegetation } from './vegetation.js';
 import { applyEnvironment, createSunWithCSM } from './environment.js';
 import { getHeroCarKit } from './herocar.js';
 import { getHeavyVehicleKit } from './heavyvehicles.js';
@@ -56,6 +57,7 @@ class PropSet {
       if (p.atlas) { geo = geo.clone(); geo.setAttribute('aTile', new THREE.InstancedBufferAttribute(new Float32Array(count * 2), 2)); }
       const m = new THREE.InstancedMesh(geo, p.mat, count);
       m.castShadow = shadows && p.shadow !== false; m.receiveShadow = true;
+      if (p.depth) m.customDepthMaterial = p.depth; // F6: Laub-Cards werfen Schatten mit Alpha-Test
       m.count = 0; m.frustumCulled = false;
       m.userData.bit = p.bit || 0;
       scene.add(m);
@@ -706,40 +708,9 @@ export class Tactical {
       this.groundPBR = 'pbr';
       this.engine.resetHistory?.(); this.engine.invalidate?.();
     });
-    // Grasbüschel als Detail
-    const tufts = [];
-    for (let y = 0; y < m.H; y++) for (let x = 0; x < m.W; x++) { const c = m.at(x, y); if (['grass', 'field', 'field2', 'graveyard'].includes(c.floor) && !c.wall) tufts.push([x, y, c.floor === 'field2']); if (c.floor === 'crops' && !c.wall) for (let k = 0; k < 2; k++) tufts.push([x, y, 'crop']); }
-    const per = 5, count = Math.min(7000, tufts.length * per);
-    if (count) {
-      const geo = new THREE.ConeGeometry(0.07, 0.45, 3).translate(0, 0.22, 0);
-      const mat = patchFog(new THREE.MeshStandardMaterial({ color: 0x6d8f3a, roughness: 1 }));
-      const inst = new THREE.InstancedMesh(geo, mat, count);
-      const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), col = new THREE.Color();
-      let k = 0;
-      for (const [x, y, wheat] of tufts) for (let j = 0; j < per && k < count; j++, k++) {
-        const p = this.cellPos(x, y);
-        pos.set(p.x + randRange(-0.95, 0.95), 0, p.z + randRange(-0.95, 0.95));
-        q.setFromEuler(new THREE.Euler(randRange(-0.3, 0.3), rand() * 6, randRange(-0.3, 0.3)));
-        const crop = wheat === 'crop';
-        sc.set(crop ? 1.6 : 1, crop ? randRange(2.4, 3.2) : wheat ? randRange(1.6, 2.2) : randRange(0.6, 1.6), crop ? 1.6 : 1);
-        inst.setMatrixAt(k, mtx.compose(pos, q, sc));
-        inst.setColorAt(k, crop ? col.setHSL(0.2 + rand() * 0.06, 0.55, 0.3 + rand() * 0.15) : wheat ? col.setHSL(0.12 + rand() * 0.03, 0.6, 0.45 + rand() * 0.12) : col.setHSL(0.22 + rand() * 0.06, 0.5, 0.25 + rand() * 0.15));
-      }
-      this.scene.add(inst);
-    }
-    // Weinreben: Laubwand entlang der Reihe (je Feld zwei Ballen + Pfahl), ein InstancedMesh
-    const vines = [];
-    for (let y = 0; y < m.H; y++) for (let x = 0; x < m.W; x++) { const c = m.at(x, y); if (c.floor === 'vineyard' && !c.wall) vines.push([x, y]); }
-    if (vines.length) {
-      const g = new THREE.IcosahedronGeometry(0.5, 1).scale(1.0, 0.85, 0.42).translate(0, 0.95, 0);
-      const vm = patchFog(new THREE.MeshStandardMaterial({ map: textures().leaf, color: 0x9ab87a, roughness: 0.9 }));
-      const inst = new THREE.InstancedMesh(g, vm, vines.length * 2);
-      const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
-      let k = 0;
-      for (const [x, y] of vines) for (const o of [-0.5, 0.5]) { const p = this.cellPos(x, y); inst.setMatrixAt(k++, mtx.compose(pos.set(p.x + o + randRange(-0.1, 0.1), 0, p.z), q.setFromAxisAngle(Y, randRange(-0.15, 0.15)), sc.set(randRange(0.95, 1.15), randRange(0.85, 1.15), 1))); }
-      inst.castShadow = this.engine.settings.shadows !== 'off'; inst.receiveShadow = true;
-      this.scene.add(inst);
-    }
+    // F6: Gras, Feldfrüchte, Reben, Wiesenblumen, Bodendetails und Kartenrand (vegetation.js)
+    this.veg = new Vegetation(this);
+    this.veg.buildGround();
   }
 
   buildProps() {
@@ -886,7 +857,7 @@ export class Tactical {
         const tree = TREE.has(t), j = tree ? 0.3 : 0.15, sc = randRange(0.85, 1.15);
         M4(p.x + randRange(-j, j), p.z + randRange(-j, j), (rr == null ? 0 : -rr * T2) + rand() * 6.28, sc, sc * (tree ? randRange(0.9, 1.15) : 1), sc);
         const fol = col(FOL[vr]).multiplyScalar(randRange(0.9, 1.05));
-        put(c, t, t, null, t === 'bush' ? [fol] : t === 'birch' || t === 'oak' || t === 'palm' ? [null, fol] : t === 'rockpile' ? [col(PAL.rockpile[vr])] : null);
+        put(c, t, this.veg.propKey(t, vr), null, t === 'bush' ? [fol] : t === 'birch' || t === 'oak' || t === 'palm' ? [null, fol] : t === 'rockpile' ? [col(PAL.rockpile[vr])] : null);
         return;
       }
       // Einzelobjekte: Drehung aus rot (sonst zufällige Vierteldrehung) + leichte Zufallsdrehung
@@ -945,7 +916,7 @@ export class Tactical {
       if (t === 'hay' && rand() < 0.4) v = 'hay:stack';
       if (t === 'log') rot = (c.wall.vert ? T2 : 0) + randRange(-0.25, 0.25);
       if (t === 'tree' || t === 'pine') colors = [null, new THREE.Color().setHSL(0.25 + rand() * 0.08, 0.5, 0.6 + rand() * 0.3), new THREE.Color().setHSL(0.25 + rand() * 0.08, 0.5, 0.6 + rand() * 0.3), new THREE.Color(1, 1, 1)];
-      if (t === 'tree' || t === 'pine') pos.x += randRange(-0.3, 0.3), pos.z += randRange(-0.3, 0.3);
+      if (t === 'tree' || t === 'pine') pos.x += randRange(-0.3, 0.3), pos.z += randRange(-0.3, 0.3), v = this.veg.propKey(t, Number.isInteger(c.wall.variant) ? c.wall.variant : x * 7 + y * 13);
       if (!colors && parts[v].some((pp) => pp.tint)) { const tc = new THREE.Color(choice(DECO_TINT.rug)).lerp(white, 0.35); colors = parts[v].map((pp) => (pp.tint ? tc : null)); }
       q.setFromAxisAngle(Y, rot);
       s.set(scl, t === 'tree' || t === 'pine' ? scl * randRange(0.9, 1.25) : scl, scl);
@@ -957,7 +928,7 @@ export class Tactical {
     for (const e of plan) if (e.alias != null) (counts[e.t] ||= {}); // nur Alias-Felder (Kopf fehlt nie, aber sicher ist sicher)
     for (const [t, vs] of Object.entries(counts)) {
       const sets = {};
-      for (const [v, n] of Object.entries(vs)) sets[v] = v.startsWith('hero:') ? this.makeHeroSet(v.slice(5), n, shadows) : new PropSet(this.scene, parts[v], n, shadows);
+      for (const [v, n] of Object.entries(vs)) sets[v] = v.startsWith('hero:') ? this.makeHeroSet(v.slice(5), n, shadows) : this.veg.isKey(v) ? this.veg.makeSet(v, n, shadows) : new PropSet(this.scene, parts[v], n, shadows);
       this.props[t] = new VariantSet(sets);
     }
     const links = {};
@@ -1152,7 +1123,7 @@ export class Tactical {
     const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
     for (const [t, list] of Object.entries(items)) {
       const pp = parts['deco:' + t]; if (!pp) continue;
-      const meshes = pp.map((p) => { const im = new THREE.InstancedMesh(p.geo, p.mat, list.length); im.castShadow = shadows && p.shadow !== false; im.receiveShadow = true; this.scene.add(im); return im; });
+      const meshes = pp.map((p) => { const im = new THREE.InstancedMesh(p.geo, p.mat, list.length); im.castShadow = shadows && p.shadow !== false; im.receiveShadow = true; if (p.depth) im.customDepthMaterial = p.depth; this.scene.add(im); return im; });
       list.forEach((d, i) => {
         const p = this.cellPos(d.x, d.y);
         mtx.compose(pos.set(p.x + d.ox, 0, p.z + d.oz), q.setFromAxisAngle(Y, d.rot), sc.setScalar(d.s));
@@ -3830,6 +3801,7 @@ export class Tactical {
     this.fx = this.fx.filter((f) => f(dt));
     // G6: Hero-Auto-LOD, CSM-Sonne, Transporter-Leuchten
     if (this.heroSets) { const cp = this.camera.position; for (const hs of this.heroSets) hs.update(cp); }
+    this.veg?.update(dt); // F6: Wind, Gras-Ausdünnung, Baum-LOD, Kronen-Ausblendung
     if (this.csm) { this.csm.update(); if ((this._csmSweep = (this._csmSweep || 0) + dt) > 1) { this._csmSweep = 0; this.csm.setupAll(this.scene); } }
     if (this.transport) animateCraft(this.transport, time, { throttle: 0 });
     if (this.water) this.water.time.value += dt; // Wellen der Wasserflächen
@@ -3865,6 +3837,7 @@ export class Tactical {
     // G6: geteilte Ressourcen (Figuren-Bibliothek, Hero-Auto-Bausätze) vor dem allgemeinen Aufräumen herauslösen
     for (const u of this.units) { const ch = u.obj?.userData.char; if (ch) { try { ch.dispose(); } catch { /* */ } u.obj.removeFromParent(); } }
     this.heroSets?.forEach((hs) => hs.dispose());
+    this.veg?.dispose();
     this.scene.traverse((o) => { if (o.userData.sharedGeo) o.geometry = null; });
     this.csm?.dispose(); this.csm = null;
     this.groundWeights?.forEach((t) => t.dispose());

@@ -1,6 +1,7 @@
 // Prozedurale 3D-Modelle und PBR-Materialien (keine externen Assets)
 import * as THREE from 'three';
 import { canvasTexture } from './engine.js';
+import { vegPropDefs, vegBarkMaterial } from './vegetation.js'; // F6: Bäume, Büsche, Hecken, Felsen, Kleinpflanzen
 import { rand } from './util.js';
 
 export const TILE = 2;
@@ -706,7 +707,7 @@ export function propParts() {
     metal: rough({ map: t.metal, color: 0x8892a0, metalness: 0.85, roughness: 0.4 }, t.metalD, 1),
     metalGlow: std({ color: 0x0b1a1a, emissive: 0x30ffc8, emissiveIntensity: 2.6 }),
     hive: rough({ map: t.hive, emissiveMap: t.hiveEmit, emissive: 0xc060ff, emissiveIntensity: 1.3, roughness: 0.6, metalness: 0.1 }, t.hiveD, 1.5),
-    bark: rough({ map: t.bark, roughness: 1 }, t.barkD, 1.5),
+    bark: vegBarkMaterial('oak', false),
     leaf: rough({ map: t.leaf, roughness: 0.9, flatShading: true }, t.leafD, 1),
     pineLeaf: std({ map: t.leaf, color: 0x7fa08a, roughness: 0.9, flatShading: true }),
     rock: rough({ map: t.rock, roughness: 0.95, flatShading: true }, t.rockD, 1.5),
@@ -956,7 +957,7 @@ export function propParts() {
     'deco:ice': () => [{ geo: mergeGeos([new THREE.DodecahedronGeometry(0.38, 0).scale(1, 0.8, 1).translate(0, 0.2, 0), new THREE.DodecahedronGeometry(0.24, 0).translate(0.38, 0.12, 0.15), new THREE.OctahedronGeometry(0.2, 0).translate(-0.28, 0.12, -0.25)]), mat: M.ice }],
     'deco:rug': () => [{ geo: mergeGeos([[bx(1.5, 0.012, 1.0), '#ffffff'], [bx(1.3, 0.014, 0.8), '#d8d0c4']]), mat: M.furnSoft, tint: true, shadow: false }],
   };
-  Object.assign(defs, mapDefs(M, P));
+  Object.assign(defs, mapDefs(M, P), vegPropDefs()); // F6: Vegetationstypen aus vegetation.js (ersetzen tree/pine/birch/oak/palm/deadtree/bush/hedge/…)
   for (const [k, f] of Object.entries(defs)) { let v = null; Object.defineProperty(P, k, { get: () => (v ||= f()), enumerable: true, configurable: true }); }
   return { parts: P, mats: M };
 }
@@ -975,7 +976,7 @@ function mapDefs(M, P) {
     glass: () => mk('glass', () => std({ color: 0xa8c8d4, metalness: 0.1, roughness: 0.04, transparent: true, opacity: 0.3, envMapIntensity: 1.8, depthWrite: false })),
     burlap: () => mk('burlap', () => rough({ map: tx('burlap'), vertexColors: true, roughness: 1 }, tx('burlapD'), 1.4)),
     endGrain: () => mk('endGrain', () => rough({ map: tx('endGrain'), vertexColors: true, roughness: 0.9 }, tx('endGrainD'), 1)),
-    barkVC: () => mk('barkVC', () => rough({ map: t0.bark, vertexColors: true, roughness: 1 }, t0.barkD, 1.5)),
+    barkVC: () => mk('barkVC', () => vegBarkMaterial('oak')),
     birch: () => mk('birch', () => rough({ map: tx('birchBark'), roughness: 0.85 }, tx('birchBarkD'), 0.8)),
     palm: () => mk('palm', () => rough({ map: tx('palmBark'), roughness: 0.95 }, tx('palmBarkD'), 1.8)),
     frond: () => mk('frond', () => std({ map: tx('frond'), vertexColors: true, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.8 })),

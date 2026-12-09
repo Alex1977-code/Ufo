@@ -192,13 +192,20 @@ test('Klauenbestie stürmt in den Nahkampf, Drohne hält Abstand', () => {
   assert.ok(Math.hypot(d.x - s.x, d.y - s.y) > 5, 'Drohne bleibt auf Distanz');
 });
 
-test('Rechenbudget: höchstens L.cand·1,5 bewertete Felder, eine Aktivierung endet nach wenigen Aktionen', () => {
+test('Rechenbudget: höchstens L.cand·1,5 bewertete Felder je Entscheidung, eine Aktivierung endet nach wenigen Aktionen', () => {
   const w = world(open(40, 40), { level: 3 });
   soldier(w, 30, 30); soldier(w, 31, 30);
   const a = w.addAlien('drone', 20, 20);
   w.turn = 3;
+  // Zählung statt Stoppuhr (unabhängig von der Rechnerlast): bewertete Felder je ai.next()
+  let cells = 0, max = 0, reach = 0;
+  w.ai.debug = (o) => { if (!o.peek) cells++; };
+  const next = w.ai.next.bind(w.ai);
+  w.ai.next = (u) => { cells = 0; if (!reach) { const { dist } = w.dijkstra(u, u.tu); reach = dist.filter((d) => d > 0 && d <= u.tu).length; } const r = next(u); max = Math.max(max, cells); return r; };
   const log = alienRound(w);
+  const cap = w.ai.L.cand * 1.5 + 1;
+  assert.ok(reach > cap, `Szenario überschreitet das Budget ohne Begrenzung (${reach} erreichbare Felder)`);
+  assert.ok(max > 50 && max <= cap, `bewertete Felder ${max} ≤ ${cap}`);
   assert.ok(log.length <= 12);
-  assert.ok(w.ai.stats.maxMs < 250, `Rechenzeit je Alien ${w.ai.stats.maxMs.toFixed(1)} ms`);
   assert.ok(a.alive);
 });
