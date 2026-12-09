@@ -270,6 +270,7 @@ const LIGHTS_PATCHED = () => {
 };
 let _lightsChunk = null;
 function patchMaterial(mat, { key, defines = {}, uniforms = {}, vHead = '', vMain = '', fHead = '', fAfter = {} }) {
+  if (globalThis.__aegisGpu) return globalThis.__aegisGpu.materials.character(mat, { key, defines, uniforms }); // WebGPU (F4): TSL-Fassung
   mat.defines = Object.assign(mat.defines || {}, defines);
   mat.userData.aegisUniforms = uniforms;
   mat.onBeforeCompile = (sh) => {

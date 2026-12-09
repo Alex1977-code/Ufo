@@ -510,6 +510,7 @@ export const fogUniforms = {
 // Figuren, PBR-Boden) und dessen Programm-Schlüssel bleiben erhalten und laufen vorher.
 export function patchFog(mat) {
   if (!mat || mat.userData.fogPatched) return mat;
+  if (globalThis.__aegisGpu) return globalThis.__aegisGpu.materials.patchFog(mat, fogUniforms); // WebGPU (F4): TSL-Fassung, js/gpu/materials.js
   mat.userData.fogPatched = true;
   const prev = Object.prototype.hasOwnProperty.call(mat, 'onBeforeCompile') ? mat.onBeforeCompile : null;
   const prevKey = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey : null;
@@ -654,6 +655,7 @@ function archLine(zF, zR, yb, wheels, ra) {
 }
 // Atlas-Fassaden: Kachel je Instanz über das Attribut aTile (UV-Versatz), Atlas mit 4×2 Kacheln
 function atlasify(mat) {
+  if (globalThis.__aegisGpu) return globalThis.__aegisGpu.materials.atlasify(mat); // WebGPU (F4): TSL-Fassung
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh, r) => {
     prev(sh, r);
@@ -1458,6 +1460,7 @@ export function makeWater(mask, sky = null) {
   const time = { value: 0 }, wSky = { value: new THREE.Color(sky || 0xa8c4dc) };
   const n = tx('waterN');
   const mat = patchFog(new THREE.MeshStandardMaterial({ color: 0x1d5068, roughness: 0.03, metalness: 0.1, transparent: true, opacity: 0.8, normalMap: n, normalScale: new THREE.Vector2(0.3, 0.3), envMapIntensity: 2.2, depthWrite: false }));
+  if (globalThis.__aegisGpu) { globalThis.__aegisGpu.materials.water(mat, { time, mask, sky: wSky, fogUniforms }); return { mat, time }; } // WebGPU (F4)
   const base = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh, r) => {
     base(sh, r);

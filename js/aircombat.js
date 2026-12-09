@@ -122,6 +122,16 @@ class Particles {
     this.geo.setAttribute('position', this.aPos); this.geo.setAttribute('aColor', this.aCol);
     this.geo.setAttribute('aSize', this.aSize); this.geo.setAttribute('aAlpha', this.aAlpha);
     this.geo.setDrawRange(0, 0);
+    // WebGPU (F4): keine Punktgröße → instanzierte Sprites über dieselben Datenfelder (js/gpu/materials.js)
+    const gpu = globalThis.__aegisGpu;
+    if (gpu) {
+      this.gpu = gpu.materials.particleSprites(tex, additive, { pos: this.aPos.array, col: this.aCol.array, size: this.aSize.array, alpha: this.aAlpha.array });
+      this.mat = this.gpu.mat;
+      this.points = this.gpu.object;
+      this.points.frustumCulled = false;
+      this.points.renderOrder = additive ? 3 : 2;
+      return;
+    }
     this.mat = new THREE.ShaderMaterial({
       uniforms: { map: { value: tex }, uScale: { value: 400 } },
       vertexShader: /* glsl */ `attribute float aSize; attribute float aAlpha; attribute vec3 aColor; uniform float uScale;
@@ -174,6 +184,7 @@ class Particles {
     this.n = j;
     this.geo.setDrawRange(0, j);
     this.aPos.needsUpdate = this.aCol.needsUpdate = this.aSize.needsUpdate = this.aAlpha.needsUpdate = true;
+    this.gpu?.sync(j);
   }
 }
 
@@ -186,6 +197,7 @@ function hookDamage(model) {
   model.traverse((o) => {
     const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
     for (const m of ms) {
+      if (m.__dmgUniform) { if (!hooks.includes(m.__dmgUniform)) hooks.push(m.__dmgUniform); continue; } // WebGPU (F4): Uniform der TSL-Fassung
       const prev = m.onBeforeCompile;
       if (!prev || m.userData.dmgHooked) continue;
       m.userData.dmgHooked = true;

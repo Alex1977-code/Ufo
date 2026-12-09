@@ -27,7 +27,10 @@ const DEFAULTS = {
   // Realistisches Rendering (G1): Tonemapping, Farbstimmung, Schattenfilter, Spiegelungen, HDRI-Auflösung
   toneMap: mobile ? 'aces' : 'agx', grading: 'filmic', shadowFilter: mobile ? 'pcf' : 'pcss', ssr: !mobile, hdri: mobile ? '1k' : '2k',
   sfx: 0.7, music: 0.35, vibration: true, animSpeed: 1, tvMode: false, showFps: false, confirmEnd: true,
+  // Grafik-API (F4): 'auto' | 'webgpu' | 'webgl2' – ausgewertet beim Start von js/gfxboot.js (Ergebnis: window.__aegisGfx)
+  gfxApi: 'webgl2', // WebGPU vorerst nur auf Wunsch (Automatisch/WebGPU), bis auf echter GPU geprüft
 };
+const gfx = globalThis.__aegisGfx || { api: 'webgl2', reason: '', notify: false };
 let settings = { ...DEFAULTS };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch { /* */ }
 const saveSettings = () => { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* */ } };
@@ -120,7 +123,7 @@ function showMainMenu() {
       <button class="btn big-menu" data-m="help">🎮 Steuerung &amp; Anleitung</button>
       <button class="btn big-menu" data-m="cheats">☣ Cheats</button>
     </div>
-    <div class="mm-foot"><span id="mm-pad">${Input.pad.connected ? '🎮 Controller verbunden' : 'Bluetooth-Controller koppeln, um mit Gamepad zu spielen'}</span><span>v1.0 · WebGL2 · Super-Resolution</span></div>`;
+    <div class="mm-foot"><span id="mm-pad">${Input.pad.connected ? '🎮 Controller verbunden' : 'Bluetooth-Controller koppeln, um mit Gamepad zu spielen'}</span><span>v1.0 · ${gfx.api === 'webgpu' ? 'WebGPU' : 'WebGL2'} · Super-Resolution</span></div>`;
   scr.querySelectorAll('[data-m]').forEach((b) => b.addEventListener('click', () => { initAudio(); sfx('click'); menuAction(b.dataset.m); }));
   setTimeout(() => { if (Input.lastDevice === 'pad' || Input.lastDevice === 'keyboard') scr.querySelector('.btn')?.focus(); }, 50);
 }
@@ -273,6 +276,8 @@ function openSettings() {
     ${opt('targetFps', 'Ziel-Bildrate', [[30, '30'], [60, '60'], [90, '90'], [120, '120']])}
     ${range('sharpness', 'Schärfe (RCAS)', 0, 1, 0.05)}
     <h4>Grafik</h4>
+    ${opt('gfxApi', 'Grafik-API', [['webgl2', 'WebGL2 (bewährt)'], ['auto', 'Automatisch (WebGPU, falls möglich)'], ['webgpu', 'WebGPU (experimentell)']])}
+    <p class="muted">Aktiv: <b>${gfx.api === 'webgpu' ? 'WebGPU' : 'WebGL2'}</b>${gfx.reason ? ` (${gfx.reason})` : ''}. „Automatisch“ nimmt WebGPU nur mit Hardware-Adapter und bestandenem Selbsttest, sonst WebGL2. Eine Änderung wirkt nach dem Neuladen der Seite.</p>
     ${opt('toneMap', 'Tonemapping', [['agx', 'AgX'], ['aces', 'ACES'], ['neutral', 'Neutral']])}
     ${opt('grading', 'Farbstimmung', [['neutral', 'Neutral'], ['filmic', 'Filmisch'], ['vivid', 'Kräftig']])}
     ${opt('hdri', 'Umgebungslicht (HDRI)', [['off', 'Aus'], ['1k', '1K'], ...(mobile ? [] : [['2k', '2K']])])}
@@ -316,6 +321,7 @@ function openSettings() {
   body.addEventListener('click', (e) => {
     const b = e.target.closest('[data-k]'); if (!b) return;
     settings[b.dataset.k] = JSON.parse(b.dataset.v); sfx('click');
+    if (b.dataset.k === 'gfxApi') { globalThis.AegisGfx?.clearFailure(); toast('Grafik-API: wird nach dem Neuladen der Seite aktiv.', 'warn', 5000); }
     apply(`[data-k="${b.dataset.k}"][data-v='${b.dataset.v}']`);
   });
   body.addEventListener('input', (e) => {
@@ -504,3 +510,5 @@ engine.start();
 document.getElementById('boot')?.remove();
 showMainMenu();
 window.__aegis = { engine, Game, get geo() { return geo; }, get tac() { return tac; }, settings };
+// Grafik-API (F4): Rückfall von WebGPU auf WebGL2 (Wunsch nicht erfüllbar oder Laufzeitfehler) dem Nutzer melden
+if (gfx.notify) setTimeout(() => toast(`WebGPU nicht nutzbar – WebGL2 ist aktiv. ${gfx.reason}`, 'warn', 9000), 800);

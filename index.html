@@ -13,62 +13,18 @@
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="css/style.css">
-  <script type="importmap">
-    { "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }
+  <!-- Grafik-API (F4): js/gfxboot.js wählt WebGPU oder WebGL2 und setzt danach Importmap, Vorab-Ladeliste und Einstiegsmodul.
+       WebGL2: "three" → vendor/three/three.module.min.js · WebGPU: "three", "three/webgpu", "three/tsl" → js/gpu/three-gpu.js -->
+  <script src="js/gfxboot.js"></script>
+  <script>
+    AegisGfx.boot({
+      entry: 'js/main.js', gpuEntry: 'js/gpu/boot-gpu.js',
+      preload: ['js/main.js', 'vendor/three/three.module.min.js', 'js/engine.js', 'vendor/three/addons/postprocessing/EffectComposer.js', 'vendor/three/addons/shaders/CopyShader.js', 'vendor/three/addons/postprocessing/ShaderPass.js', 'vendor/three/addons/postprocessing/Pass.js', 'vendor/three/addons/postprocessing/MaskPass.js', 'vendor/three/addons/postprocessing/RenderPass.js', 'vendor/three/addons/postprocessing/UnrealBloomPass.js', 'vendor/three/addons/shaders/LuminosityHighPassShader.js', 'vendor/three/addons/postprocessing/OutputPass.js', 'vendor/three/addons/shaders/OutputShader.js', 'vendor/three/addons/postprocessing/GTAOPass.js', 'vendor/three/addons/shaders/GTAOShader.js', 'vendor/three/addons/shaders/PoissonDenoiseShader.js', 'vendor/three/addons/math/SimplexNoise.js', 'js/util.js', 'js/input.js', 'js/game.js', 'js/data.js', 'js/geoscape.js', 'js/shaders.js', 'js/equip.js', 'js/ui.js', 'js/audio.js', 'js/basescape.js', 'js/models.js', 'js/aircombat.js', 'js/tactical.js', 'js/tacmap.js', 'js/cheats.js', 'js/cast.js', 'js/craftmodels.js', 'js/environment.js', 'js/herocar.js', 'js/heavyvehicles.js', 'js/characters.js', 'js/figures.js', 'js/tacrules.js', 'js/alienai.js', 'js/faces.js', 'js/vegetation.js', 'vendor/three/addons/postprocessing/SSRPass.js', 'vendor/three/addons/shaders/SSRShader.js', 'vendor/three/addons/loaders/RGBELoader.js', 'vendor/three/addons/csm/CSM.js', 'vendor/three/addons/csm/CSMFrustum.js', 'vendor/three/addons/csm/CSMShader.js', 'vendor/three/addons/utils/BufferGeometryUtils.js', 'vendor/three/addons/loaders/GLTFLoader.js', 'vendor/three/addons/libs/meshopt_decoder.module.js', 'vendor/three/addons/utils/SkeletonUtils.js'],
+      gpuPreload: ['js/gpu/boot-gpu.js', 'js/gpu/three-gpu.js', 'vendor/three/three.webgpu.min.js', 'js/gpu/runtime.js', 'js/gpu/pipeline.js', 'js/gpu/materials.js', 'js/gpu/shaderports.js', 'js/main.js', 'js/engine.js'],
+    });
   </script>
   <link rel="preload" href="fonts/orbitron-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/rajdhani-600-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="modulepreload" href="js/main.js">
-  <link rel="modulepreload" href="vendor/three/three.module.min.js">
-  <link rel="modulepreload" href="js/engine.js">
-  <link rel="modulepreload" href="vendor/three/addons/postprocessing/EffectComposer.js">
-  <link rel="modulepreload" href="vendor/three/addons/shaders/CopyShader.js">
-  <link rel="modulepreload" href="vendor/three/addons/postprocessing/ShaderPass.js">
-  <link rel="modulepreload" href="vendor/three/addons/postprocessing/Pass.js">
-  <link rel="modulepreload" href="vendor/three/addons/postprocessing/MaskPass.js">
-  <link rel="modulepreload" href="vendor/three/addons/postprocessing/RenderPass.js">
-  <link rel="modulepreload" href="vendor/three/addons/postprocessing/UnrealBloomPass.js">
-  <link rel="modulepreload" href="vendor/three/addons/shaders/LuminosityHighPassShader.js">
-  <link rel="modulepreload" href="vendor/three/addons/postprocessing/OutputPass.js">
-  <link rel="modulepreload" href="vendor/three/addons/shaders/OutputShader.js">
-  <link rel="modulepreload" href="vendor/three/addons/postprocessing/GTAOPass.js">
-  <link rel="modulepreload" href="vendor/three/addons/shaders/GTAOShader.js">
-  <link rel="modulepreload" href="vendor/three/addons/shaders/PoissonDenoiseShader.js">
-  <link rel="modulepreload" href="vendor/three/addons/math/SimplexNoise.js">
-  <link rel="modulepreload" href="js/util.js">
-  <link rel="modulepreload" href="js/input.js">
-  <link rel="modulepreload" href="js/game.js">
-  <link rel="modulepreload" href="js/data.js">
-  <link rel="modulepreload" href="js/geoscape.js">
-  <link rel="modulepreload" href="js/shaders.js">
-  <link rel="modulepreload" href="js/equip.js">
-  <link rel="modulepreload" href="js/ui.js">
-  <link rel="modulepreload" href="js/audio.js">
-  <link rel="modulepreload" href="js/basescape.js">
-  <link rel="modulepreload" href="js/models.js">
-  <link rel="modulepreload" href="js/aircombat.js">
-  <link rel="modulepreload" href="js/tactical.js">
-  <link rel="modulepreload" href="js/alienai.js">
-  <link rel="modulepreload" href="js/tacmap.js">
-  <link rel="modulepreload" href="js/cheats.js">
-  <link rel="modulepreload" href="js/cast.js">
-  <link rel="modulepreload" href="js/craftmodels.js">
-  <link rel="modulepreload" href="js/environment.js">
-  <link rel="modulepreload" href="js/herocar.js">
-  <link rel="modulepreload" href="js/heavyvehicles.js">
-  <link rel="modulepreload" href="js/characters.js">
-  <link rel="modulepreload" href="js/figures.js">
-  <link rel="modulepreload" href="js/tacrules.js">
-  <link rel="modulepreload" href="vendor/three/addons/postprocessing/SSRPass.js">
-  <link rel="modulepreload" href="vendor/three/addons/shaders/SSRShader.js">
-  <link rel="modulepreload" href="vendor/three/addons/loaders/RGBELoader.js">
-  <link rel="modulepreload" href="vendor/three/addons/csm/CSM.js">
-  <link rel="modulepreload" href="vendor/three/addons/csm/CSMFrustum.js">
-  <link rel="modulepreload" href="vendor/three/addons/csm/CSMShader.js">
-  <link rel="modulepreload" href="vendor/three/addons/utils/BufferGeometryUtils.js">
-  <link rel="modulepreload" href="vendor/three/addons/loaders/GLTFLoader.js">
-  <link rel="modulepreload" href="vendor/three/addons/libs/meshopt_decoder.module.js">
-  <link rel="modulepreload" href="vendor/three/addons/utils/SkeletonUtils.js">
 </head>
 <body data-mode="menu">
   <div id="game"></div>
@@ -92,7 +48,6 @@
       }
     })();
   </script>
-  <script type="module" src="js/main.js"></script>
   <script>
     // Falls das Spiel nicht startet (z. B. sehr alter Browser oder offline ohne Cache), Hinweis statt endlosem Ladekreis
     setTimeout(function () { var b = document.getElementById('boot'); if (b) b.innerHTML = '<p style="max-width:440px;text-align:center">AEGIS konnte nicht gestartet werden. Bitte aktualisiere deinen Browser (Chrome, Edge, Firefox oder Safari ab Version 16.4) und lade die Seite neu.</p>'; }, 25000);

@@ -451,6 +451,7 @@ function emblem(P, a, b, r, up, low = false) {
 // =====================================================================
 function damagePatch(mat, dmg, seed) {
   if (!(dmg > 0)) return mat;
+  if (globalThis.__aegisGpu) { globalThis.__aegisGpu.materials.damage(mat, dmg, seed); return mat; } // WebGPU (F4): TSL-Fassung, Uniform an mat.__dmgUniform
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh, r) => {
     prev?.(sh, r);

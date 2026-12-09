@@ -248,6 +248,7 @@ function loadGroundPBR(size) {
 // Höhen-Blend über die Albedo-Helligkeit), Farbe der Canvas-Textur wird mit (Detail / Mittelwert) moduliert, Normal- und Rauheitskarte
 // aus dem Array. Ohne geladene Texturen (Define fehlt) bleibt das Material wie bisher.
 function groundPBRMaterial(mat, uni) {
+  if (globalThis.__aegisGpu) return globalThis.__aegisGpu.materials.groundPBR(mat, uni); // WebGPU (F4): TSL-Fassung
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uni);
     sh.vertexShader = sh.vertexShader
