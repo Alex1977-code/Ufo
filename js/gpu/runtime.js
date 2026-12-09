@@ -46,12 +46,37 @@ function patchDepthSamplers(device) {
   };
 }
 
+// three r170 setzt mipmapFilter = minFilter. Für Texturen OHNE Mip-Filter (LinearFilter/NearestFilter – alle
+// Renderziele der Bildpipeline) bedeutet das trilineares Filtern samt LOD-Berechnung, obwohl nur Stufe 0 existiert.
+// Wie in WebGL (GL_LINEAR/GL_NEAREST = immer Stufe 0) wird der Sampler dann auf die Basisstufe festgelegt –
+// gleiches Bild, deutlich billigeres Abtasten (v. a. auf Software-Adaptern, messbar auch auf integrierten GPUs).
+const NO_MIP = new Set([THREE.LinearFilter, THREE.NearestFilter]);
+export function patchSamplers(renderer) {
+  const tu = renderer.backend.textureUtils, device = renderer.backend.device;
+  if (!tu || tu.__aegisSampler) return;
+  tu.__aegisSampler = true;
+  const createSampler = tu.createSampler.bind(tu);
+  let current = null;
+  if (!device.__aegisCreateSampler) {
+    const create = device.createSampler.bind(device);
+    device.__aegisCreateSampler = true;
+    device.__aegisCurrent = null;
+    device.createSampler = (desc) => {
+      const t = device.__aegisCurrent;
+      if (t && desc && NO_MIP.has(t.minFilter)) { desc.mipmapFilter = 'nearest'; desc.lodMinClamp = 0; desc.lodMaxClamp = 0; desc.maxAnisotropy = 1; }
+      return create(desc);
+    };
+  }
+  tu.createSampler = (texture) => { device.__aegisCurrent = texture; try { return createSampler(texture); } finally { device.__aegisCurrent = current; } };
+}
+
 export async function initGpu() {
   const renderer = new THREE.WebGPURenderer({ antialias: false, powerPreference: 'high-performance', alpha: false });
   await renderer.init();
   if (!renderer.backend?.isWebGPUBackend) throw new Error('three hat kein WebGPU-Backend erhalten');
   const device = renderer.backend.device;
   patchDepthSamplers(device);
+  patchSamplers(renderer);
   const gpu = {
     api: 'webgpu', renderer, device, Pipeline: GpuPipeline, materials, env: envGpu, bakeGLSL, bakeToTexture,
     errors: [], // unbehandelte WebGPU-Validierungsfehler (für Tests/Diagnose)

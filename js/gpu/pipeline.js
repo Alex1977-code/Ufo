@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import {
   pass, mrt, output, transformedNormalView, metalness, roughness, renderOutput, texture, uniform, uv,
   vec2, vec3, vec4, float, Fn, If, clamp, mix, max, min, dot, pow, smoothstep, sqrt, abs, floor, fract, sin, exp,
-  length, normalize, select, step, screenCoordinate, QuadMesh, NodeMaterial,
+  length, normalize, select, step, screenCoordinate, ivec2, QuadMesh, NodeMaterial,
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
@@ -25,6 +25,8 @@ const V2 = () => new THREE.Vector2(1, 1), V3 = (x = 0) => new THREE.Vector3(x, x
 
 const toYCoCg = (c) => vec3(dot(c, vec3(0.25, 0.5, 0.25)), dot(c, vec3(0.5, 0.0, -0.5)), dot(c, vec3(-0.25, 0.5, -0.25)));
 const fromYCoCg = (c) => vec3(c.x.add(c.y).sub(c.z), c.x.add(c.z), c.x.sub(c.y).sub(c.z));
+// Ganzzahliges Laden eines Texels (textureLoad): ohne Sampler und ohne UV-Matrix
+const load = (tex, ic) => tex.uv(ic).setSampler(false).setUpdateMatrix(false);
 const luma = (c) => dot(c, vec3(0.299, 0.587, 0.114));
 
 export class GpuPipeline {
@@ -147,13 +149,15 @@ export class GpuPipeline {
         for (let x = -1; x <= 1; x++) {
           const idx = base.add(vec2(x, y)).toVar();
           const suv = idx.add(0.5).div(T.srcSize).toVar();
-          const c = toYCoCg(ldrT.uv(suv).rgb).toVar();
+          // Texelmitten → ganzzahliges Laden statt gefiltertem Abtasten (gleiches Ergebnis, billiger)
+          const ic = ivec2(clamp(idx, vec2(0.0), T.srcSize.sub(1.0))).toVar();
+          const c = toYCoCg(load(ldrT, ic).rgb).toVar();
           const d = idx.sub(srcPos).mul(scaleOut).toVar();
           const w = exp(dot(d, d).mul(-2.29)).toVar();
           sum.addAssign(c.mul(w)); wsum.addAssign(w); wMax.assign(max(wMax, w));
           m1.addAssign(c); m2.addAssign(c.mul(c));
           if (x * y !== 0 || (x === 0 && y === 0)) { // nächstliegende Tiefe (Kreuz-X) für den Bewegungsvektor
-            const z = depthT.uv(suv).x.toVar();
+            const z = load(depthT, ic).x.toVar();
             If(z.lessThan(dMin), () => { dMin.assign(z); dUv.assign(suv); });
           }
         }
@@ -197,12 +201,11 @@ export class GpuPipeline {
     this.finalMat = new NodeMaterial();
     this.finalMat.name = 'AEGIS.TSRFinal';
     this.finalMat.fragmentNode = Fn(() => {
-      const vUv = uv();
-      const px = vec2(1.0).div(U.dstSize).toVar();
-      const tap = (p) => curT.uv(p).rgb;
-      const c = tap(vUv).toVar();
-      const n = tap(vUv.add(vec2(0.0, px.y))).toVar(), s = tap(vUv.sub(vec2(0.0, px.y))).toVar();
-      const e = tap(vUv.add(vec2(px.x, 0.0))).toVar(), w = tap(vUv.sub(vec2(px.x, 0.0))).toVar();
+      const pc = floor(screenCoordinate.xy).toVar();
+      const tap = (dx, dy) => load(curT, ivec2(clamp(pc.add(vec2(dx, dy)), vec2(0.0), U.dstSize.sub(1.0)))).rgb;
+      const c = tap(0, 0).toVar();
+      const n = tap(0, 1).toVar(), s = tap(0, -1).toVar();
+      const e = tap(1, 0).toVar(), w = tap(-1, 0).toVar();
       const mn = min(min(n, s), min(min(e, w), c)).toVar();
       const mx = max(max(n, s), max(max(e, w), c)).toVar();
       const amp = sqrt(clamp(min(mn, vec3(1.0).sub(mx)).div(max(mx, vec3(1e-4))), 0.0, 1.0));

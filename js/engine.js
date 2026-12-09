@@ -1067,6 +1067,7 @@ export class Engine {
   renderFrameGpu(temporal) {
     this.gpu.exposure.value = this.output.exposureScale; // renderer.toneMappingExposure wendet der Tonemapping-Knoten selbst an
     try {
+      this.gpuRuntime.materials.syncFrame();
       if (temporal) this.beginJitter();
       this.gpu.render(temporal);
     } catch (e) {

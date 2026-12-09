@@ -18,6 +18,15 @@ protocol.registerSchemesAsPrivileged([
 ]);
 // Ältere oder als unsicher eingestufte Grafiktreiber nicht ausschließen (WebGL2 ist Pflicht)
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
+// Grafik-API (F4): WebGPU für die Einstellung „Automatisch/WebGPU“ freischalten. Windows/macOS liefern WebGPU
+// (D3D12/Metal) ohnehin; „enable-unsafe-webgpu“ lässt auch Adapter zu, die Chromium vorsichtshalber sperrt, und ist
+// unter Linux Voraussetzung (dort zusätzlich Vulkan). Scheitert WebGPU trotzdem, fällt das Spiel selbst auf WebGL2
+// zurück (js/gfxboot.js). AEGIS_GFX=webgl2|webgpu|auto erzwingt die Wahl für diesen Start (Fehlersuche).
+if (process.env.AEGIS_GFX !== 'webgl2') {
+  app.commandLine.appendSwitch('enable-unsafe-webgpu');
+  if (process.platform === 'linux') app.commandLine.appendSwitch('enable-features', 'Vulkan');
+}
+const GFX_QUERY = /^(webgl2|webgpu|auto)$/.test(process.env.AEGIS_GFX || '') ? `?gfx=${process.env.AEGIS_GFX}` : '';
 
 async function serve(request) {
   const url = new URL(request.url);
@@ -50,7 +59,7 @@ function createWindow() {
   // Externe Links im normalen Browser öffnen
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('aegis://')) { e.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url); } });
-  win.loadURL('aegis://game/index.html');
+  win.loadURL('aegis://game/index.html' + GFX_QUERY);
   // Selbsttest für die Build-Pipeline: AEGIS_SMOKE=<png-Pfad> lädt das Spiel, startet ein neues Spiel,
   // speichert ein Bildschirmfoto und beendet sich mit Code 0 (ok) bzw. 1 (Fehler).
   if (process.env.AEGIS_SMOKE) {
@@ -65,7 +74,8 @@ function createWindow() {
       await new Promise((r) => setTimeout(r, 3000));
       const img = await win.webContents.capturePage();
       await fs.writeFile(process.env.AEGIS_SMOKE, img.toPNG());
-      console.log(JSON.stringify({ ok, errors }));
+      const gfx = await js('JSON.stringify({ api: window.__aegisGfx && window.__aegisGfx.api, reason: window.__aegisGfx && window.__aegisGfx.reason })').catch(() => 'null');
+      console.log(JSON.stringify({ ok, errors, gfx: JSON.parse(gfx) }));
       app.exit(ok && !errors.length ? 0 : 1);
     });
   }
