@@ -18,7 +18,6 @@ const SETTINGS_KEY = 'aegis_settings_v1';
 const mobile = isTouchDevice() && Math.min(screen.width, screen.height) < 900;
 const DEFAULTS = {
   aiLevel: 1, // Gegner-KI: 0 Klassisch, 1 Taktisch, 2 Erfahren, 3 Elite
-  vegetation: mobile ? 'low' : 'high', // Vegetationsdichte: low/med/high (ab nächstem Einsatz)
   upscaler: 'temporal', upscale: mobile ? 'performance' : 'quality', dynamicRes: true, targetFps: 60, sharpness: 0.5,
   ao: mobile ? 'off' : 'high',
   // Energiesparen: Bildratenlimit (0 = aus) – Handy 30, sonst 60; Leerlauf-Drosselung an

@@ -113,3 +113,14 @@ test('migrateCampaign: alter Spielstand ohne items', () => {
   assert.equal(old.soldiers[0].items.length, BELT_SLOTS);
   assert.deepEqual(old.stock.smoke, 6);
 });
+
+test('migrateCampaign v4→v5: laufende Hyperwellen-Dekodierung behält ihren Anteil (2400 → 3400 WT)', () => {
+  const c = createCampaign();
+  c.v = 4; c.research = { id: 'hyperwave', progress: 2300 }; c.researchProgress = { hyperwave: 1200 };
+  migrateCampaign(c);
+  assert.equal(c.v, 5);
+  assert(Math.abs(c.research.progress - 2300 * 3400 / 2400) < 1e-6);
+  assert(Math.abs(c.researchProgress.hyperwave - 1700) < 1e-6);
+  migrateCampaign(c); // zweiter Aufruf ändert nichts
+  assert(Math.abs(c.research.progress - 2300 * 3400 / 2400) < 1e-6);
+});

@@ -278,7 +278,7 @@ test('migrateCampaign v3 → v4: Relais bezahlt, Fortschritt skaliert, Grenzen',
   c.researchProgress = { plasma: 130, laser: 80 }; c.researchPaid = {};
   c.funding.nw = 400000; c.funding.ne = 10000; c.negMonths = 1;
   migrateCampaign(c);
-  assert.equal(c.v, 4);
+  assert.equal(c.v, 5);
   assert(c.researchPaid.hyperwave, 'laufende Dekodierung braucht das Relais nicht');
   assert.equal(c.research.progress, 240 * 3400 / 480);
   assert.equal(c.researchProgress.plasma, 130 * 800 / 260);
@@ -292,5 +292,5 @@ test('migrateCampaign v3 → v4: Relais bezahlt, Fortschritt skaliert, Grenzen',
   // idempotent
   migrateCampaign(c); assert.equal(c.research.progress, 240 * 3400 / 480);
   // neue Kampagne ist bereits v4
-  assert.equal(createCampaign().v, 4);
+  assert.equal(createCampaign().v, 5); // neue Kampagne ist bereits aktuell
 });
