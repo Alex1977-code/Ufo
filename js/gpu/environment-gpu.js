@@ -103,6 +103,9 @@ export function createSunWithCSMGpu(scene, camera, opts, engine) {
   const csm = new CSMShadowNode(light, { cascades: opts.cascades || (mobile ? 2 : 3), maxFar: opts.maxFar || 150, mode: opts.mode || 'practical', lightMargin: opts.lightMargin || 60 });
   csm.fade = opts.fade !== false;
   light.shadow.shadowNode = csm;
+  // CSMShadowNode klont light.shadow je Kaskade – den (von der Engine gesetzten) Filterknoten mitnehmen (PCSS)
+  const cloneShadow = light.shadow.clone.bind(light.shadow);
+  light.shadow.clone = () => { const c = cloneShadow(); c.filterNode = light.shadow.filterNode || null; return c; };
   scene.add(light, light.target);
   return {
     csm, lights: [light], gpu: true,

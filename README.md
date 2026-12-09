@@ -61,6 +61,7 @@ Cheat-Codes: `GELDREGEN`, `UNSTERBLICH`, `ADLERAUGE`, `EINSTEIN`.
 ## Technik
 
 * Three.js r170 (lokal in `vendor/`, MIT-Lizenz), WebGL2, ES-Module, kein Build-Tool
+* **Grafik-API wählbar** (*Grafik & Einstellungen → Grafik-API*: Automatisch / WebGPU / WebGL2). `js/gfxboot.js` wählt beim Start; WebGPU läuft über `three.webgpu` + TSL (`js/gpu/`), bei fehlendem Adapter, gescheitertem Selbsttest oder Laufzeitfehler fällt das Spiel mit Hinweis auf WebGL2 zurück. Zum Testen: `index.html?gfx=webgpu` bzw. `?gfx=webgl2`.
 * Alle Modelle, Texturen, Sounds und Musik werden prozedural erzeugt – keine externen Assets
 * Spielstände in `localStorage`, Service Worker für Offline-Betrieb
 

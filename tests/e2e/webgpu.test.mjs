@@ -163,7 +163,7 @@ test('WebGPU: Menü, Weltkarte, Basis, Abfangkampf und Bodenkampf laufen ohne pa
   await page.evaluate(() => {
     const g = window.__aegis.geo, G = window.__aegis.Game;
     window.__aegis.engine.setMode(g);
-    g.hooks.startMission({ site: { id: 'x', kind: 'terror', name: 'T', ufoType: 'scout', region: 'nw' }, squad: G.c.soldiers.slice(0, 6), night: false, biome: 'city' });
+    g.hooks.startMission({ site: { id: 'x', kind: 'terror', name: 'T', ufoType: 'scout', region: 'nw' }, squad: G.c.soldiers.slice(0, 6), night: false, biome: 'urban' });
   });
   const t0 = Date.now();
   await page.waitForFunction(() => window.__aegis.tac?.units?.length > 0, null, { timeout: 420000 });

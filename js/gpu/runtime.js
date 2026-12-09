@@ -70,6 +70,25 @@ export function patchSamplers(renderer) {
   tu.createSampler = (texture) => { device.__aegisCurrent = texture; try { return createSampler(texture); } finally { device.__aegisCurrent = current; } };
 }
 
+// Schattenfilter zur Laufzeit wechseln (Einstellung „Schattenqualität“): three r170 merkt sich je Licht den einmal
+// gebauten Schattenknoten samt Filter. Für den Wechsel werden die gemerkten Knoten der Szene verworfen; die
+// Materialien übersetzt Engine.refreshMaterials() danach neu. Lichter mit eigenem Schattenknoten (CSM) bleiben
+// unangetastet – dort greift der neue Filter beim nächsten Szenenaufbau.
+export function resetShadowNodes(renderer, scene, camera) {
+  try {
+    const ln = renderer.lighting.getNode(scene, camera);
+    // _lightNodes wird je Bild verworfen; die Lichtknoten selbst liegen in einer three-internen WeakMap je Licht
+    if (ln && !ln._lightNodes && ln._lights?.length) ln.setupLightsNode({ renderer });
+    const lights = ln?._lightNodes || [];
+    for (const n of lights) {
+      if (!n?.shadowNode || n.light?.shadow?.shadowNode) continue;
+      try { n.shadowNode.dispose(); } catch { /* noch nie gezeichnet */ }
+      n.shadowNode = null; n.shadowColorNode = null;
+      if (n.baseColorNode) n.colorNode = n.baseColorNode;
+    }
+  } catch (e) { console.warn('AEGIS/WebGPU: Schattenknoten nicht zurücksetzbar', e); }
+}
+
 export async function initGpu() {
   const renderer = new THREE.WebGPURenderer({ antialias: false, powerPreference: 'high-performance', alpha: false });
   await renderer.init();
@@ -78,7 +97,7 @@ export async function initGpu() {
   patchDepthSamplers(device);
   patchSamplers(renderer);
   const gpu = {
-    api: 'webgpu', renderer, device, Pipeline: GpuPipeline, materials, env: envGpu, bakeGLSL, bakeToTexture,
+    api: 'webgpu', renderer, device, Pipeline: GpuPipeline, materials, env: envGpu, bakeGLSL, bakeToTexture, patchSamplers, resetShadowNodes,
     errors: [], // unbehandelte WebGPU-Validierungsfehler (für Tests/Diagnose)
     lost: false,
   };

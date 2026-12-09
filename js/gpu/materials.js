@@ -10,7 +10,7 @@ import {
   texture, uniform, reference, positionWorld, positionLocal, vec2, vec3, vec4, float, select, mix, clamp, smoothstep, step,
   attribute, uv, materialColor, materialRoughness, materialOpacity, materialEmissive, bumpMap, normalMap, Fn, floor, fract,
   positionViewDirection, transformedNormalView, abs, dot, pow, varying, diffuseColor, materialMetalness, max, normalize,
-  transformDirection, cameraViewMatrix, instancedDynamicBufferAttribute, modelViewMatrix, materialReference,
+  transformDirection, cameraViewMatrix, instancedDynamicBufferAttribute, modelViewMatrix, materialReference, sin, cos, ivec2,
 } from 'three/tsl';
 
 const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
@@ -275,10 +275,37 @@ export function character(mat, { key, defines = {}, uniforms = {} }) {
     mat.aegisSkinSmooth = uniforms.uSkinSmooth.value;
     wrapSetup(mat, 'setupDiffuseColor', function () {
       // klare Haut: Albedo mit unscharfer Mip-Stufe mischen (entfernt Flecken, Farbverlauf bleibt)
-      const blur = materialReference('map', 'texture').bias(3.5);
+      // (GLSL: LOD-Versatz +3.5; hier feste Mip-Stufe 3.5 – der Referenzknoten bleibt für alle Hautmaterialien derselbe)
+      const blur = materialReference('map', 'texture').context({ getTextureLevel: () => float(3.5) });
       diffuseColor.assign(vec4(mix(diffuseColor.rgb, blur.rgb.mul(materialReference('color', 'color')), materialReference('aegisSkinSmooth', 'float')), diffuseColor.a));
     });
   }
   addKey(mat, 'char:' + key);
   return mat;
 }
+
+// ---------------------------------------------------------------------------------------------
+// PCSS-Kontaktschatten (engine.js PCSS_GLSL) als Schattenfilter-Knoten: Blocker-Suche (ganzzahliges Laden der
+// Tiefe) → Halbschattenbreite aus der Tiefendifferenz → Poisson-PCF über den Vergleichs-Sampler.
+// Zuweisung: light.shadow.filterNode = pcssShadowFilter (Engine.applyShadowParams), Schattentyp PCFShadowMap.
+// ---------------------------------------------------------------------------------------------
+const PCSS_BLOCKER = 12, PCSS_PCF = 20, PCSS_SEARCH = 10.0, PCSS_SOFTNESS = 500.0;
+const disk = (n, phase = 0) => Array.from({ length: n }, (_, i) => { const r = Math.sqrt((i + 0.5) / n), a = phase + i * 2.39996323; return [Math.cos(a) * r, Math.sin(a) * r]; });
+export const pcssShadowFilter = Fn(({ depthTexture, shadowCoord, shadow }) => {
+  const mapSize = reference('mapSize', 'vec2', shadow), radius = reference('radius', 'float', shadow);
+  const texel = vec2(1.0).div(mapSize).toVar();
+  const a0 = fract(sin(dot(shadowCoord.xy, vec2(12.9898, 78.233))).mul(43758.5453)).mul(Math.PI * 2).toVar();
+  const c = cos(a0).toVar(), sn = sin(a0).toVar();
+  const rot = ([x, y]) => vec2(c.mul(x).sub(sn.mul(y)), sn.mul(x).add(c.mul(y)));
+  const blk = float(0.0).toVar(), nb = float(0.0).toVar();
+  for (const o of disk(PCSS_BLOCKER)) {
+    const uvb = shadowCoord.xy.add(rot(o).mul(texel).mul(PCSS_SEARCH));
+    const d = texture(depthTexture, ivec2(clamp(floor(uvb.mul(mapSize)), vec2(0.0), mapSize.sub(1.0)))).setSampler(false).setUpdateMatrix(false).x.toVar();
+    const hit = step(d, shadowCoord.z.sub(1e-7));
+    blk.addAssign(d.mul(hit)); nb.addAssign(hit);
+  }
+  const pen = clamp(shadowCoord.z.sub(blk.div(max(nb, 1.0))).mul(PCSS_SOFTNESS).mul(max(radius, 0.05)), 1.0, PCSS_SEARCH).toVar();
+  const sum = float(0.0).toVar();
+  for (const o of disk(PCSS_PCF, 1.3)) sum.addAssign(texture(depthTexture, shadowCoord.xy.add(rot(o).mul(texel).mul(pen))).compare(shadowCoord.z));
+  return select(nb.lessThan(0.5), float(1.0), sum.div(PCSS_PCF));
+});

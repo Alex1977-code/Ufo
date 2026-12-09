@@ -107,7 +107,7 @@
           .then(function () { facts.selfTest = true; return facts; });
       })
       .catch(function (e) { facts.error = String((e && e.message) || e); return facts; })
-      .then(function (f) { return f; });
+      .then(function (f) { try { if (device) device.destroy(); } catch (e) { /* */ } return f; });
   }
 
   function readPref() {
@@ -143,7 +143,11 @@
       d.facts = null; start(d, opts);
       return Promise.resolve(d);
     }
-    return probe(pref, failed).then(function (facts) {
+    // Gesamtfrist: hängt ein Treiber bei der Adaptersuche, startet das Spiel trotzdem (in WebGL2)
+    var slow = new Promise(function (resolve) {
+      setTimeout(function () { resolve({ pref: pref, failed: '', hasGpu: true, adapter: false, software: false, selfTest: false, error: 'Zeitüberschreitung bei der WebGPU-Prüfung', info: null }); }, 6000);
+    });
+    return Promise.race([probe(pref, failed), slow]).then(function (facts) {
       var d2 = chooseGraphicsApi(facts);
       d2.facts = facts; start(d2, opts);
       return d2;

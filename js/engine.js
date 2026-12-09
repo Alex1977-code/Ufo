@@ -837,8 +837,8 @@ export class Engine {
   // Schattenqualität: off | pcf (weich, PCFSoft) | vsm (sehr weich) | pcss (Kontaktschatten, nur Desktop)
   get shadowFilter() {
     let f = this.settings.shadowFilter || 'pcf';
-    // WebGPU: kein PCSS-Shaderpatch (GLSL-Chunk) → weiches PCF als Ersatz
-    if (f === 'pcss' && (this.mobile || !PCSS_AVAILABLE || this.gpu)) f = 'pcf';
+    // WebGL2: PCSS als Shader-Chunk-Patch; WebGPU: Schattenfilter-Knoten (js/gpu/materials.js pcssShadowFilter)
+    if (f === 'pcss' && (this.mobile || !(PCSS_AVAILABLE || this.gpu))) f = 'pcf';
     return ['off', 'pcf', 'vsm', 'pcss'].includes(f) ? f : 'pcf';
   }
 
@@ -865,10 +865,15 @@ export class Engine {
   // Modi rufen das nicht selbst auf: setMode() und applySettings() erledigen es für die aktive Szene.
   refreshMaterials(root) {
     const seen = new Set();
+    if (this.gpu && root.isScene) this.gpuRuntime.resetShadowNodes(this.renderer, root, this.active?.scene === root ? this.active.camera : this.camera);
     this.applyShadowParams(root);
     root.traverse((o) => {
       const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : null;
-      if (mats) for (const m of mats) if (m && !seen.has(m)) { seen.add(m); m.needsUpdate = true; }
+      if (mats) for (const m of mats) if (m && !seen.has(m)) {
+        seen.add(m); m.needsUpdate = true;
+        // WebGPU: three übersetzt nur neu, wenn sich der Programm-Schlüssel ändert → Schattenstand in den Schlüssel
+        if (this.gpu) m.aegisShadowKey = 's' + this._shadowVer;
+      }
     });
     root.userData.__shadowVer = this._shadowVer;
   }
@@ -876,8 +881,10 @@ export class Engine {
   // Schattenparameter je Filtertyp (VSM: Weichzeichnungsradius; light.userData.vsmRadius überschreibt)
   applyShadowParams(root) {
     const vsm = this.renderer.shadowMap.type === THREE.VSMShadowMap;
+    const pcss = this.gpu && this.shadowFilter === 'pcss' ? this.gpuRuntime.materials.pcssShadowFilter : null;
     root.traverse((o) => {
       if (!(o.isLight && o.shadow && o.castShadow)) return;
+      if (this.gpu) o.shadow.filterNode = pcss; // WebGPU: Kontaktschatten je Licht als Filterknoten
       if (o.userData.__shadowRadius0 === undefined) o.userData.__shadowRadius0 = o.shadow.radius;
       if (vsm) { o.shadow.radius = o.userData.vsmRadius ?? 3; o.shadow.blurSamples = 10; }
       else o.shadow.radius = o.userData.__shadowRadius0;

@@ -12,7 +12,21 @@
 //   UniformsUtils, ShaderChunk, ShaderLib, UniformsLib, WebGLUtils, TextureUtils – nur damit die GLSL-Addons
 //       (EffectComposer & Co.) weiterhin importierbar sind; benutzt werden sie im WebGPU-Pfad nicht.
 export * from '../../vendor/three/three.webgpu.min.js';
-import { MeshBasicNodeMaterial, WebGPURenderer, Color } from '../../vendor/three/three.webgpu.min.js';
+import { MeshBasicNodeMaterial, WebGPURenderer, Color, InstanceNode } from '../../vendor/three/three.webgpu.min.js';
+
+// ---------------------------------------------------------------------------------------------
+// InstancedMesh-Pools: three r170 legt die Instanzmatrizen beim Übersetzen nach dem AKTUELLEN mesh.count an
+// (≤ 1000 → Uniform-Feld der Länge count, sonst Attribute). Das Spiel füllt seine Pools aber erst später
+// (count = 0 beim Aufbau, Kapazität bis einige Tausend): das Feld wäre zu kurz bzw. der Uniform-Puffer der ganzen
+// Kapazität größer als die 64-KiB-Grenze. Deshalb entscheidet hier die KAPAZITÄT (instanceMatrix.count).
+// ---------------------------------------------------------------------------------------------
+const instanceSetup = InstanceNode.prototype.setup;
+InstanceNode.prototype.setup = function (builder) {
+  const mesh = this.instanceMesh, cap = mesh?.instanceMatrix?.count ?? 0, count = mesh?.count ?? 0;
+  if (!mesh || cap <= count) return instanceSetup.call(this, builder);
+  mesh.count = cap;
+  try { return instanceSetup.call(this, builder); } finally { mesh.count = count; }
+};
 
 // ---------------------------------------------------------------------------------------------
 // ShaderMaterial → TSL-Gegenstück
@@ -55,12 +69,12 @@ export class WebGLRenderer extends WebGPURenderer {
     if (!device) throw new Error('WebGPU-Gerät nicht verfügbar');
     super({ ...parameters, device, antialias: parameters.antialias !== false });
     this.__ready = false;
-    this.init().then(() => { this.__ready = true; }).catch((e) => console.warn('AEGIS/WebGPU: Zweit-Renderer nicht verfügbar', e));
+    this.init().then(() => { globalThis.__aegisGpu?.patchSamplers?.(this); this.__ready = true; }).catch((e) => console.warn('AEGIS/WebGPU: Zweit-Renderer nicht verfügbar', e));
     this.renderLists = { dispose() {} };
   }
   render(scene, camera) { if (this.__ready) return super.render(scene, camera); return undefined; }
-  forceContextLoss() {}
-  dispose() { try { this.backend.device = null; /* geteiltes Gerät NICHT zerstören */ } catch { /* */ } try { super.dispose(); } catch { /* */ } }
+  clear(...a) { if (this.__ready) return super.clear(...a); return undefined; }
+  forceContextLoss() {} // das GPUDevice gehört dem Haupt-Renderer (three r170 zerstört es in dispose() nicht)
 }
 
 // ---------------------------------------------------------------------------------------------

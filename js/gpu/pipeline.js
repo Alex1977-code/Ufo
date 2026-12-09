@@ -260,8 +260,11 @@ export class GpuPipeline {
     let hdr = color.rgb;
     if (ssrOn) {
       const normalT = sp.getTextureNode('normal');
-      const s = ssr(color, depthT, normalT, sp.getTextureNode('mask').r, camera);
+      const s = ssr(color, depthT, normalT, sp.getTextureNode('mask'), camera); // SSRNode liest .r der Maskentextur
       s.resolutionScale = 1;
+      // Schrittzahl wie SceneSSRPass (40 % der Diagonale, 96…320) statt der vollen Diagonale
+      const setSize = s.setSize.bind(s);
+      s.setSize = (w, h) => { setSize(w, h); s._maxStep.value = Math.round(Math.min(320, Math.max(96, Math.hypot(w, h) * 0.4))); };
       s._ssrRenderTarget.texture.type = THREE.HalfFloatType; // HDR-Spiegelungen (Vorgabe wäre 8 Bit)
       s._ssrRenderTarget.texture.minFilter = s._ssrRenderTarget.texture.magFilter = THREE.LinearFilter;
       g.ssr = s;
@@ -295,7 +298,9 @@ export class GpuPipeline {
       const b = bloom(pre, 0.8, 0.45, 0.0);
       b.smoothWidth.value = 1e-4;
       g.bloom = b;
-      hdr = hdr.add(b.rgb);
+      // UnrealBloomPass mischt additiv mit Quell-Alpha; im Float-Ziel ist das die Summe der Mip-Faktoren × Stärke
+      // (hier 2,4). Für dasselbe Bild wie unter WebGL2 daher rgb × a.
+      hdr = hdr.add(b.rgb.mul(b.a));
     }
     const m = new NodeMaterial();
     m.name = 'AEGIS.SceneToLDR';
