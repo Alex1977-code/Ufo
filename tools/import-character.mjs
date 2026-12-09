@@ -8,6 +8,7 @@
 // Schritte: lesen → (cm→m) → Skelett-Bones auf das AEGIS/MakeHuman-Rig umbenennen → Materialrollen setzen →
 // je LOD: Geometrie vereinfachen (meshopt simplify) + Texturen verkleinern (WebP) → GLB (EXT_meshopt_compression)
 // → Manifest-Eintrag <id>.manifest.json (mit --register zusätzlich in assets/manifest.json).
+// Gesichter (F3): js/faces.js formt nur MakeHuman-Gesichter (gemeinsames UV-Layout); andere Rigs behalten ihr Gesicht → Manifest-Feld face_shaping.
 // Clips: vorhandene bleiben (Bones umbenannt); ohne Clips retargetet js/characters.js die CC0-Clips zur Laufzeit
 // (registerCharacterBase(id, gltf, { animSource: 'human_m_01' })).
 import { NodeIO } from '@gltf-transform/core';
@@ -175,6 +176,10 @@ const entry = {
   missing_required_bones: report.missingRequired, missing_optional_bones: report.missingOptional, material_roles: report.materialRoles,
   scale_applied: report.scaleApplied, animations: lods[0].animations,
   animation_note: lods[0].animations.length ? 'eigene Clips (Bones umbenannt)' : "keine Clips – js/characters.js: registerCharacterBase(id, gltf, { animSource: 'human_m_01' }) retargetet die CC0-Clips zur Laufzeit",
+  // F3: Gesichtsformung/Aussehen (js/faces.js) setzt das MakeHuman-UV-Layout der Haut und Materialrollen eyes/brows voraus
+  face_shaping: report.rig === 'makehuman' && Object.values(report.materialRoles || {}).includes('eyes')
+    ? 'makehuman-uv: Regler-Gesicht, Haut-Make-up, Augen und Frisuren aus js/faces.js (je Seed)'
+    : 'keine: Gesicht/Haare der Figur bleiben unverändert (makeCharacter erkennt das selbst; erzwingen mit face: false)',
   license: 'USER-PROVIDED – Lizenz (MetaHuman/Epic bzw. Reallusion CC4) selbst prüfen; keine echten Personen',
   up_axis: '+Y', forward: '+Z', generated: new Date().toISOString().slice(0, 10),
 };

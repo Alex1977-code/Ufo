@@ -1,0 +1,339 @@
+[
+ {
+  "cell": "crash-scout-M0-T0",
+  "kind": "crash",
+  "month": 0,
+  "tier": 0,
+  "rank": 0,
+  "ufoType": "scout",
+  "e1": {
+   "win": 100,
+   "dead": 0.1
+  },
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "crash-fighter-M1-T0",
+  "kind": "crash",
+  "month": 1,
+  "tier": 0,
+  "rank": 1,
+  "ufoType": "fighter",
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "crash-fighter-M1-T0-nacht",
+  "kind": "crash",
+  "month": 1,
+  "tier": 0,
+  "rank": 1,
+  "ufoType": "fighter",
+  "night": true,
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "crash-fighter-M3-T1",
+  "kind": "crash",
+  "month": 3,
+  "tier": 1,
+  "rank": 1,
+  "ufoType": "fighter",
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "crash-freighter-M5-T2",
+  "kind": "crash",
+  "month": 5,
+  "tier": 2,
+  "rank": 2,
+  "ufoType": "freighter",
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "crash-battleship-M8-T3",
+  "kind": "crash",
+  "month": 8,
+  "tier": 3,
+  "rank": 3,
+  "ufoType": "battleship",
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "landed-scout-M0-T0",
+  "kind": "landed",
+  "month": 0,
+  "tier": 0,
+  "rank": 0,
+  "ufoType": "scout",
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "landed-fighter-M1-T0",
+  "kind": "landed",
+  "month": 1,
+  "tier": 0,
+  "rank": 0,
+  "ufoType": "fighter",
+  "e1": {
+   "win": 78,
+   "dead": 2.9
+  },
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "landed-fighter-M1-T0-nacht",
+  "kind": "landed",
+  "month": 1,
+  "tier": 0,
+  "rank": 0,
+  "ufoType": "fighter",
+  "night": true,
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "landed-fighter-M3-T1",
+  "kind": "landed",
+  "month": 3,
+  "tier": 1,
+  "rank": 1,
+  "ufoType": "fighter",
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "landed-freighter-M4-T2",
+  "kind": "landed",
+  "month": 4,
+  "tier": 2,
+  "rank": 2,
+  "ufoType": "freighter",
+  "e1": {
+   "win": 99,
+   "dead": 0.7
+  },
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "landed-freighter-M8-T3",
+  "kind": "landed",
+  "month": 8,
+  "tier": 3,
+  "rank": 3,
+  "ufoType": "freighter",
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "terror-M0-T0",
+  "kind": "terror",
+  "month": 0,
+  "tier": 0,
+  "rank": 0,
+  "ufoType": "fighter",
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "terror-M1-T0",
+  "kind": "terror",
+  "month": 1,
+  "tier": 0,
+  "rank": 0,
+  "ufoType": "fighter",
+  "e1": {
+   "win": 23,
+   "dead": 6.1
+  },
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "terror-M1-T1",
+  "kind": "terror",
+  "month": 1,
+  "tier": 1,
+  "rank": 1,
+  "ufoType": "fighter",
+  "e1": {
+   "win": 93,
+   "dead": 2.0
+  },
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "terror-M3-T1",
+  "kind": "terror",
+  "month": 3,
+  "tier": 1,
+  "rank": 1,
+  "ufoType": "fighter",
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "terror-M5-T2",
+  "kind": "terror",
+  "month": 5,
+  "tier": 2,
+  "rank": 2,
+  "ufoType": "freighter",
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "terror-M8-T3",
+  "kind": "terror",
+  "month": 8,
+  "tier": 3,
+  "rank": 3,
+  "ufoType": "freighter",
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "hive-M6-T2",
+  "kind": "hive",
+  "month": 6,
+  "tier": 2,
+  "rank": 2,
+  "e1": {
+   "win": 48,
+   "dead": 4.9
+  },
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "hive-M6-T2-zermuerbt",
+  "kind": "hive",
+  "month": 6,
+  "tier": 2,
+  "rank": 2,
+  "hiveKilled": 6,
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "hive-M9-T3",
+  "kind": "hive",
+  "month": 9,
+  "tier": 3,
+  "rank": 3,
+  "e1": {
+   "win": 91,
+   "dead": 2.2
+  },
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "hive-M12-T3",
+  "kind": "hive",
+  "month": 12,
+  "tier": 3,
+  "rank": 3,
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "hive-M9-T4",
+  "kind": "hive",
+  "month": 9,
+  "tier": 4,
+  "rank": 3,
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ },
+ {
+  "cell": "hive-M12-T4",
+  "kind": "hive",
+  "month": 12,
+  "tier": 4,
+  "rank": 4,
+  "n": {
+   "avg": 60,
+   "weak": 20,
+   "good": 20
+  }
+ }
+]

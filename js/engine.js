@@ -1138,6 +1138,8 @@ export class Engine {
     this.onFrame?.(dt);
     if (!this.active) return;
     this.active.update?.(dt);
+    // Kopf-los-Modus (Spieltest-Bot, tools/playbot): Spiellogik und Animationen laufen, es wird nichts gezeichnet. Standard: aus.
+    if (this.headless) return;
     this.checkCamera();
     if (this._camMoved) this._stillFrames = 0;
     // Standbild fertig und Kamera unverändert: nichts neu zeichnen (Canvas behält das letzte Bild)

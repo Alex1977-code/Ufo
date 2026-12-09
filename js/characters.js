@@ -18,6 +18,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import * as Faces from './faces.js';
 
 export const CHARACTER_BASES = ['human_m_01', 'human_m_02', 'human_m_03', 'human_f_01', 'human_f_02', 'human_f_03'];
 export const CHARACTER_STATES = ['idle', 'aimIdle', 'walk', 'run', 'crouch', 'crouchWalk', 'kneel', 'kneelAim', 'kneelShoot', 'aim', 'shoot', 'reload', 'hit', 'die', 'dead'];
@@ -100,7 +101,7 @@ function wquat(o, t = new THREE.Quaternion()) { return o.getWorldQuaternion(t); 
 // ---------------------------------------------------------------------------------------------
 // Bibliothek
 // ---------------------------------------------------------------------------------------------
-const LIB = { quality: 'high', bases: new Map(), loading: new Map(), tex: null, shared: new Map(), loader: null };
+const LIB = { quality: 'high', bases: new Map(), loading: new Map(), tex: null, shared: new Map(), loader: null, faceCache: new Map() };
 
 export async function loadCharacterLibrary({ quality = 'high', bases = CHARACTER_BASES, baseUrl = DEFAULT_URL } = {}) {
   LIB.quality = quality;
@@ -129,7 +130,7 @@ export function registerCharacterBase(id, gltf, { sex = 'm', animSource = null, 
 }
 
 export function characterLibraryInfo() {
-  return { quality: LIB.quality, bases: [...LIB.bases.keys()], cachedParts: [...LIB.bases.values()].reduce((s, b) => s + b.cache.size, 0) };
+  return { quality: LIB.quality, bases: [...LIB.bases.keys()], faceBuildMs: [...LIB.bases.values()].map((b) => (b.face ? Math.round(b.face.buildMs) : null)), faceCache: LIB.faceCache.size, cachedParts: [...LIB.bases.values()].reduce((s, b) => s + b.cache.size, 0) };
 }
 
 /** Gibt alle geteilten Ressourcen (Geometrien, Texturen, Materialien) der Bibliothek frei. */
@@ -141,7 +142,7 @@ export function disposeCharacterLibrary() {
   }
   for (const v of LIB.shared.values()) disposeDeep(v);
   if (LIB.tex) for (const t of Object.values(LIB.tex)) t.dispose?.();
-  LIB.bases.clear(); LIB.loading.clear(); LIB.shared.clear(); LIB.tex = null;
+  LIB.bases.clear(); LIB.loading.clear(); LIB.shared.clear(); LIB.tex = null; LIB.faceCache.clear();
 }
 function disposeDeep(v) {
   if (!v) return;
@@ -286,7 +287,17 @@ function patchMaterial(mat, { key, defines = {}, uniforms = {}, vHead = '', vMai
   return mat;
 }
 
-function makeSkinMaterial(src) {
+function lookUniforms(look) {
+  return { uFaceA: { value: new THREE.Vector4(look ? look.lip : 0, look ? look.blush : 0, look ? look.beard : 0, look ? look.liner : 0) },
+    uLipColor: { value: new THREE.Color(look ? look.lipColor : 0xb06060) }, uSkinTint: { value: new THREE.Vector3(...(look ? look.skinTint : [1, 1, 1])) } };
+}
+// Handy/„low“: Standardmaterial der Basis + Hautton, Lippen, Rötung, Bartschatten (ohne SSS/Poren)
+function makeSkinMaterialLite(src, look) {
+  const m = src.clone(); m.name = 'skin';
+  return patchMaterial(m, { key: 'aegis-skin-lite-2', defines: { SKIN_FACE: '' }, uniforms: lookUniforms(look), fHead: Faces.SKIN_MAKEUP_PARS,
+    fAfter: { map_fragment: Faces.SKIN_MAKEUP, normal_fragment_maps: Faces.SKIN_LIP_ROUGH } });
+}
+function makeSkinMaterial(src, look = null) {
   const T = textures();
   const m = new THREE.MeshPhysicalMaterial({
     name: 'skin', map: src.map, normalMap: src.normalMap, normalScale: new THREE.Vector2(0.6, 0.6),
@@ -294,39 +305,72 @@ function makeSkinMaterial(src) {
     sheen: 0.18, sheenRoughness: 0.8, sheenColor: new THREE.Color(1.0, 0.86, 0.8), specularIntensity: 0.55, ior: 1.4,
   });
   return patchMaterial(m, {
-    key: 'aegis-skin-1', defines: { SKIN_SSS: '', SKIN_DETAIL: '' },
-    uniforms: { uSssColor: { value: new THREE.Color(1.0, 0.32, 0.18) }, uSssWrap: { value: 0.55 }, uSssTrans: { value: 0.55 },
+    key: 'aegis-skin-2', defines: { SKIN_SSS: '', SKIN_DETAIL: '' },
+    uniforms: { ...lookUniforms(look), uSssColor: { value: new THREE.Color(1.0, 0.32, 0.18) }, uSssWrap: { value: 0.55 }, uSssTrans: { value: 0.55 },
       uDetailMap: { value: T.pores }, uDetailRepeat: { value: new THREE.Vector2(44, 44) }, uDetailStrength: { value: 0.09 }, uRoughVar: { value: 0.2 }, uSkinSmooth: { value: 0.65 } },
     vHead: 'attribute float aThin; varying float vThin;', vMain: 'vThin = aThin;',
-    fHead: 'varying float vThin; uniform vec3 uSssColor; uniform float uSssWrap; uniform float uSssTrans; uniform sampler2D uDetailMap; uniform vec2 uDetailRepeat; uniform float uDetailStrength; uniform float uRoughVar; uniform float uSkinSmooth;',
+    fHead: Faces.SKIN_MAKEUP_PARS + ' varying float vThin; uniform vec3 uSssColor; uniform float uSssWrap; uniform float uSssTrans; uniform sampler2D uDetailMap; uniform vec2 uDetailRepeat; uniform float uDetailStrength; uniform float uRoughVar; uniform float uSkinSmooth;',
     fAfter: {
       map_fragment: `
       #ifdef USE_MAP
       { // klare Haut: Albedo mit unscharfer Mip-Stufe mischen (entfernt Flecken, Farbverlauf bleibt)
         vec4 blurC = texture2D( map, vMapUv, 3.5 );
         diffuseColor.rgb = mix( diffuseColor.rgb, blurC.rgb * diffuse, uSkinSmooth ); }
-      #endif`,
+      #endif` + Faces.SKIN_MAKEUP,
       normal_fragment_maps: `
       #if defined( SKIN_DETAIL ) && defined( USE_NORMALMAP_TANGENTSPACE )
       { vec4 dt = texture2D( uDetailMap, vNormalMapUv * uDetailRepeat );
         vec2 dn = ( dt.rg * 2.0 - 1.0 ) * uDetailStrength;
         normal = normalize( normal + normalize( tbn[0] ) * dn.x + normalize( tbn[1] ) * dn.y );
         roughnessFactor = clamp( roughnessFactor * ( 1.0 + ( dt.b - 0.5 ) * uRoughVar ), 0.25, 1.0 ); }
-      #endif`,
+      #endif
+      ` + Faces.SKIN_LIP_ROUGH,
     },
   });
 }
-function makeHairMaterial(src) {
-  const m = new THREE.MeshPhysicalMaterial({
-    name: 'hair', map: src.map, normalMap: src.normalMap, color: src.color.clone(), roughness: 0.55, metalness: 0,
-    side: THREE.DoubleSide, alphaTest: 0.35, alphaToCoverage: true, transparent: false, sheen: 0.25, sheenRoughness: 0.5,
-    sheenColor: new THREE.Color(0.6, 0.5, 0.4), specularIntensity: 0.35,
-  });
+// Haare: MakeHuman-Haar (Textur wird über die Helligkeit auf die Haarfarbe der Figur umgefärbt) oder prozedurale
+// Kappe/Cards (aHair: x = Deckung, y = Card-Rand); high = Kajiya-Kay-Doppelglanz entlang der Strähnen (tbn[1] = UV-v).
+function makeHairMaterial({ map, normalMap, color = 0x3a2416, card = false, gain = [0.3, 1.4], quality = 'high', spec = 0.5, tint = true }) {
+  const high = quality === 'high';
+  const o = { name: 'hair', map, normalMap, color: 0xffffff, roughness: high ? 0.5 : 0.62, metalness: 0, side: THREE.DoubleSide, alphaTest: card ? 0.38 : 0.35, alphaToCoverage: true, transparent: false };
+  const m = high ? new THREE.MeshPhysicalMaterial({ ...o, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new THREE.Color(color).multiplyScalar(1.6), specularIntensity: 0.35 }) : new THREE.MeshStandardMaterial(o);
+  if (normalMap) m.normalScale = new THREE.Vector2(card ? 0.7 : 1, card ? 0.7 : 1);
+  const defines = {}; if (high) defines.HAIR_ANISO = ''; if (card) defines.HAIR_CARD = ''; if (tint) defines.HAIR_TINT = '';
   return patchMaterial(m, {
-    key: 'aegis-hair-1', defines: { HAIR_ANISO: '' }, uniforms: { uHairSpec: { value: 0.45 } },
-    fHead: 'uniform float uHairSpec; vec3 gHairT = vec3( 0.0, 1.0, 0.0 );',
-    fAfter: { normal_fragment_maps: '#ifdef USE_NORMALMAP_TANGENTSPACE\n gHairT = normalize( tbn[1] );\n#endif' },
+    key: 'aegis-hair-3' + (high ? 'h' : 'l') + (card ? 'c' : ''), defines,
+    uniforms: { uHairSpec: { value: spec }, uHairColor: { value: new THREE.Color(color) }, uHairGain: { value: new THREE.Vector2(gain[0], gain[1]) } },
+    vHead: card ? 'attribute vec2 aHair; attribute vec3 aHead; varying vec2 vHair; varying vec3 vHead;' : '', vMain: card ? 'vHair = aHair; vHead = aHead;' : '',
+    fHead: 'uniform float uHairSpec; uniform vec3 uHairColor; uniform vec2 uHairGain; vec3 gHairT = vec3( 0.0, 1.0, 0.0 );' + (card ? ' varying vec2 vHair; varying vec3 vHead;' + Faces.HAIRLINE_GLSL : ''),
+    fAfter: {
+      map_fragment: `
+      {
+      #ifdef HAIR_TINT
+        float hl = dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) );
+        diffuseColor.rgb = uHairColor * ( uHairGain.x + uHairGain.y * hl );
+      #endif
+      #ifdef HAIR_CARD
+        float he = hairline( vHead );
+        float ha = he > 0.999 ? 1.0 : he * 2.0 + texture2D( map, vec2( vHead.x * 9.0 + vHead.z * 5.0, vHead.y * 2.5 ) ).a - 1.0;
+        diffuseColor.a = min( clamp( vHair.x * 2.0 + diffuseColor.a - 1.0 - 0.75 * pow( abs( vHair.y ), 4.0 ), 0.0, 1.0 ), clamp( ha, 0.0, 1.0 ) );
+      #endif
+      }`,
+      normal_fragment_maps: '#ifdef USE_NORMALMAP_TANGENTSPACE\n gHairT = normalize( tbn[1] );\n#endif',
+    },
   });
+}
+// Augen: Irisfarbe je Figur, Lid-Verschattung, festes Glanzlicht, feuchter Unterlidrand
+function makeEyeMaterial(src, irisHex, quality) {
+  const m = quality === 'high'
+    ? physical({ name: 'eyes', map: src.map, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.03, specularIntensity: 0.6 })
+    : new THREE.MeshStandardMaterial({ name: 'eyes', map: src.map, roughness: 0.3 });
+  return patchMaterial(m, { key: 'aegis-eye-1' + quality, defines: { EYE_FX: '' }, uniforms: { uIris: { value: new THREE.Color(irisHex) }, uCatch: { value: quality === 'high' ? 2.2 : 1.6 } },
+    vHead: Faces.EYE_PARS_V, vMain: Faces.EYE_MAIN_V, fHead: Faces.EYE_PARS_F, fAfter: { map_fragment: Faces.EYE_COLOR, lights_fragment_end: Faces.EYE_SPEC } });
+}
+// Augenbrauen/Wimpern: Farbe aus der Haarfarbe (keine hellen Texturränder), Dichte über den Alpha-Faktor
+function makeBrowMaterial(src, colorHex, gain) {
+  const m = src.clone(); m.alphaToCoverage = true; m.alphaTest = 0.3; m.color.set(0xffffff); m.roughness = 0.7;
+  return patchMaterial(m, { key: 'aegis-brow-1', defines: { BROW_FX: '' }, uniforms: { uBrow: { value: new THREE.Color(colorHex) }, uBrowGain: { value: gain } },
+    fHead: 'uniform vec3 uBrow; uniform float uBrowGain;', fAfter: { map_fragment: 'diffuseColor.rgb = uBrow; diffuseColor.a = clamp( diffuseColor.a * uBrowGain, 0.0, 1.0 );' } });
 }
 // Stoff mit Tarnmuster (triplanar im Ruhe-Raum → nahtlos, klebt am Stoff) bzw. MOLLE-Gurtband
 function makeFabricMaterial({ color = 0x5b6345, camo = null, molle = false, roughness = 0.9, normalRepeat = 7, name = 'fabric', side = THREE.FrontSide }) {
@@ -373,8 +417,12 @@ export const PHYSIQUE = {
   m: { deltoid: 0.016, arm: 0.013, forearm: 0.008, chest: 0.015, lats: 0.017, traps: 0.009, neck: 0.006, quads: 0.013, calves: 0.010, waistFront: -0.018, waistSide: -0.009 },
   f: { deltoid: 0.008, arm: 0.006, forearm: 0.004, chest: 0.002, lats: 0.008, traps: 0.004, neck: 0.0, quads: 0.009, calves: 0.007, waistFront: -0.028, waistSide: -0.014 },
 };
-function applyPhysique(sex, { P, N, reg, side, n, index, key, lscale, meshOf }) {
-  const c = PHYSIQUE[sex] || PHYSIQUE.m, d = new Float32Array(n);
+// Korrektur je Basis (F3): human_f_02 war füllig → schlankere Schenkel/Hüfte/Arme, mehr Taille
+export const PHYSIQUE_BASE = {
+  human_f_02: { quads: -0.004, calves: 0.002, arm: -0.002, deltoid: 0.004, lats: 0.004, waistFront: -0.036, waistSide: -0.022, hips: -0.011, thighIn: -0.009 },
+};
+function applyPhysique(sex, { P, N, reg, side, n, index, key, lscale, meshOf }, baseId) {
+  const c = { hips: 0, thighIn: 0, ...(PHYSIQUE[sex] || PHYSIQUE.m), ...(PHYSIQUE_BASE[baseId] || {}) }, d = new Float32Array(n);
   const shY = (key.shoulderL.y + key.shoulderR.y) / 2, hipsY = key.hips.y;
   const g = (x, m, w) => Math.exp(-(((x - m) / w) ** 2));
   // Bauch abflachen: Vorderseite zwischen Becken und Rippenbogen höchstens bis zur Beckenfront (+1,5 cm)
@@ -401,6 +449,8 @@ function applyPhysique(sex, { P, N, reg, side, n, index, key, lscale, meshOf }) 
       if (nz > 0.2 && P[i * 3 + 2] > zBelly) v -= (P[i * 3 + 2] - zBelly) * 0.85 * bw * nz;
     }
     if (r === R.neck) v += c.neck;
+    if (c.hips && (r === R.hips || r === R.thigh || r === R.torso)) v += c.hips * g(y, hipsY - 0.05, 0.1) * Math.max(Math.abs(nx), -nz * 0.8, 0);
+    if (c.thighIn && r === R.thigh) v += c.thighIn * (1 - smooth01(0.25, 0.75, t01(i, key['hip' + L], key['knee' + L]))) * Math.max(0, 0.6 - nz * 0.4);
     if (r === R.thigh) v += c.quads * Math.pow(Math.sin(Math.PI * t01(i, key['hip' + L], key['knee' + L])), 0.7) * (0.55 + 0.45 * Math.max(0, nz + lat));
     if (r === R.shin) v += c.calves * Math.max(0, -nz) * Math.sin(Math.PI * clamp(t01(i, key['knee' + L], key['ankle' + L]) / 0.6, 0, 1));
     d[i] = v;
@@ -409,6 +459,9 @@ function applyPhysique(sex, { P, N, reg, side, n, index, key, lscale, meshOf }) 
   const nb = Array.from({ length: n }, () => []);
   for (let t = 0; t < index.length; t += 3) for (let e = 0; e < 3; e++) { const a = index[t + e], b = index[t + (e + 1) % 3]; nb[a].push(b); nb[b].push(a); }
   for (let it = 0; it < 4; it++) { const cp = d.slice(); for (let i = 0; i < n; i++) { const l = nb[i]; if (!l.length) continue; let sum = 0; for (const j of l) sum += cp[j]; d[i] = cp[i] * 0.4 + (sum / l.length) * 0.6; } }
+  // Naht-Duplikate (gleiche Position, andere UV) bekommen denselben Wert → keine Risse (z. B. am Hals)
+  { const grp = new Map(); for (let i = 0; i < n; i++) { const k = Math.round(P[i * 3] * 5000) + ',' + Math.round(P[i * 3 + 1] * 5000) + ',' + Math.round(P[i * 3 + 2] * 5000); const e = grp.get(k); if (e) e.push(i); else grp.set(k, [i]); }
+    for (const l of grp.values()) { if (l.length < 2) continue; let sum = 0; for (const i of l) sum += d[i]; sum /= l.length; for (const i of l) d[i] = sum; } }
   for (const [mesh, off, cnt] of meshOf) {
     const g2 = mesh.geometry, pa = g2.attributes.position, na = g2.attributes.normal, out = new Float32Array(cnt * 3), v = new THREE.Vector3(), nn = new THREE.Vector3();
     for (let l = 0; l < cnt; l++) {
@@ -484,7 +537,7 @@ function analyze(base) {
   for (let i = 0; i < n; i++) if (reg[i] === R.head && P[i * 3 + 2] > eyeC.z - 0.03 && Math.abs(P[i * 3]) < 0.02 && (!chin || P[i * 3 + 1] < chin.y)) chin = new THREE.Vector3(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);
   const torsoZ = []; for (let i = 0; i < n; i++) if (reg[i] === R.torso && Math.abs(P[i * 3 + 1] - key.spine01.y) < 0.08) torsoZ.push(P[i * 3 + 2]);
   const zc = torsoZ.length ? (Math.min(...torsoZ) + Math.max(...torsoZ)) / 2 : key.spine01.z;
-  if (base.physique !== false) applyPhysique(base.sex, { P, N, reg, side, n, index, key, lscale, meshOf });
+  if (base.physique !== false) applyPhysique(base.sex, { P, N, reg, side, n, index, key, lscale, meshOf }, base.id);
   // dünne Stellen (Ohren, Nase, Finger) für den Durchschein-Anteil
   const thin = new Float32Array(nSkin);
   for (let i = 0; i < nSkin; i++) {
@@ -1129,13 +1182,16 @@ function buildStraps(an, lay, shY, hipsY) {
 // ---------------------------------------------------------------------------------------------
 // Materialien je Figur
 // ---------------------------------------------------------------------------------------------
+function srcMaterials(base) {
+  if (!base.srcMats) { const src = {}; base.template.traverse((o) => { if (o.isMesh && o.material && !src[o.material.name]) src[o.material.name] = o.material; }); base.srcMats = src; }
+  return base.srcMats;
+}
 function baseMaterials(base, quality) {
   if (base.mats[quality]) return base.mats[quality];
-  const src = {}; base.template.traverse((o) => { if (o.isMesh && o.material && !src[o.material.name]) src[o.material.name] = o.material; });
-  const out = {};
+  const src = srcMaterials(base), out = {};
   if (quality === 'high') {
     if (src.skin) out.skin = makeSkinMaterial(src.skin);
-    if (src.hair) out.hair = makeHairMaterial(src.hair);
+    if (src.hair) out.hair = makeHairMaterial({ map: src.hair.map, normalMap: src.hair.normalMap, tint: false });
     if (src.eyes) out.eyes = physical({ name: 'eyes', map: src.eyes.map, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.03, specularIntensity: 0.6 });
     for (const k of ['brows', 'brows.001']) if (src[k]) { const m = src[k].clone(); m.alphaToCoverage = true; out[k] = m; }
   } else {
@@ -1143,6 +1199,83 @@ function baseMaterials(base, quality) {
   }
   base.mats[quality] = out;
   return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Gesichter (F3, js/faces.js): Landmarken + eigene Blendshapes je Basis (einmal), Gesicht je Figur (einmal beim Aufbau)
+// ---------------------------------------------------------------------------------------------
+function texStats(tex) { // mittlere Farbe/Helligkeit einer Textur (deckende, nicht schwarze Pixel)
+  try {
+    const im = tex && tex.image; if (!im) return null;
+    const c = document.createElement('canvas'); c.width = c.height = 24; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, 24, 24);
+    const d = x.getImageData(0, 0, 24, 24).data; let r = 0, g2 = 0, b = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 128 || d[i] + d[i + 1] + d[i + 2] < 40) continue; r += d[i]; g2 += d[i + 1]; b += d[i + 2]; n++; }
+    if (!n) return null; r /= n * 255; g2 /= n * 255; b /= n * 255;
+    const lin = (v) => Math.pow(v, 2.2);
+    return { lum: 0.3 * r + 0.59 * g2 + 0.11 * b, lumLin: 0.3 * lin(r) + 0.59 * lin(g2) + 0.11 * lin(b) };
+  } catch { return null; }
+}
+function faceData(base) {
+  if (base.face !== undefined) return base.face;
+  base.face = null; const tFace = performance.now();
+  const an = analyze(base), bm = an.byMat, eyeMesh = bm.eyes && bm.eyes[0];
+  if (!eyeMesh || !an.chin || an.skin !== (bm.skin || [])[0]) return null;
+  const skinFr = Faces.restFrames(an.skin), eyeFr = Faces.restFrames(eyeMesh);
+  const uva = an.skin.geometry.attributes.uv, map = an.skin.material.map, uvv = new THREE.Vector2();
+  if (map) map.updateMatrix();
+  const uvEff = uva ? (i) => { uvv.set(uva.getX(i), uva.getY(i)); if (map) uvv.applyMatrix3(map.matrix); return [uvv.x, uvv.y]; } : null;
+  const headPred = (i) => an.reg[i] === R.head;
+  const F = Faces.faceInfo({ skin: skinFr, eyes: eyeFr, uvEff, chin: an.chin, topY: an.topY, headPred });
+  if (!F) return null;
+  const fd = { F, basis: {}, meshKind: new Map(), tone: 0.8, hairLum: 0.1 };
+  const faceIsland = (i) => { if (!headPred(i)) return false; if (!uvEff) return true; const uv = uvEff(i); return uv[0] > 0.62 && uv[1] > 0.15 && uv[1] < 0.875; }; // ohne Mundraum/Zähne
+  const sym = Faces.symmetryField(F, skinFr, an.skinIndex, faceIsland);
+  // Brauen-/Wimpern-Karten: die höher liegende Karte ist die Augenbraue
+  const cards = [...(bm.brows || []), ...(bm['brows.001'] || [])].map((m) => { const fr = Faces.restFrames(m); let y = 0; for (let i = 0; i < fr.n; i++) y += fr.P[i * 3 + 1]; return { m, fr, y: y / fr.n }; }).sort((a, b) => b.y - a.y);
+  if (cards[0]) { F.browC = Faces.browCenterFn(F, cards[0].fr); fd.basis.brows = Faces.buildBasis(F, cards[0].fr, 'brows', cards[0].m.geometry, Faces.transferField(sym, skinFr, cards[0].fr)); fd.meshKind.set(cards[0].m.name, 'brows'); fd.browSrc = cards[0].m.material; }
+  if (cards[1]) {
+    const { m, fr } = cards[1]; fd.basis.lashes = Faces.buildBasis(F, fr, 'lashes', m.geometry, Faces.transferField(sym, skinFr, fr)); fd.meshKind.set(m.name, 'lashes'); fd.lashSrc = m.material;
+    // untere Wimpern (spinnenartig) weglassen: Dreiecke unterhalb der Augenmitte
+    const ix = m.geometry.index ? m.geometry.index.array : Uint32Array.from({ length: fr.n }, (_, i) => i), keep = [], yc = F.E[1] - 0.0015 * F.s;
+    for (let t = 0; t < ix.length; t += 3) if (fr.P[ix[t] * 3 + 1] > yc || fr.P[ix[t + 1] * 3 + 1] > yc || fr.P[ix[t + 2] * 3 + 1] > yc) keep.push(ix[t], ix[t + 1], ix[t + 2]);
+    const lg = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(m.geometry.attributes)) lg.setAttribute(k, a); lg.setIndex(keep); lg.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 3);
+    fd.lashGeo = lg; base.cache.set('face:lashGeo', lg);
+  }
+  fd.basis.skin = Faces.buildBasis(F, skinFr, 'skin', an.skin.geometry, sym);
+  fd.basis.eyes = Faces.buildBasis(F, eyeFr, 'eyes', eyeMesh.geometry);
+  if (!eyeMesh.geometry.attributes.aEye) eyeMesh.geometry.setAttribute('aEye', new THREE.BufferAttribute(Faces.eyeAttribute(F, eyeFr), 2));
+  fd.scalp = Faces.scalpInfo(F, { P: skinFr.P, N: skinFr.N, skinIndex: an.skinIndex, headPred, uvEff });
+  const st = texStats(map); if (st) fd.tone = clamp((st.lum - 0.3) / 0.5, 0, 1);
+  const hs = bm.hair && bm.hair[0] && texStats(bm.hair[0].material.map); if (hs) fd.hairLum = Math.max(0.02, hs.lumLin);
+  fd.buildMs = performance.now() - tFace;
+  base.face = fd;
+  return fd;
+}
+// Gesicht einer Figur: geteilte Attribute der Basis + eigene Position/Normale (zusammengesetzte Arrays im LRU-Cache je Aussehen)
+function figureGeo(base, srcGeo, kind, look) {
+  const basis = base.face.basis[kind]; if (!basis || !srcGeo) return srcGeo;
+  const key = base.id + '|' + kind + '|' + look.key; let arr = LIB.faceCache.get(key);
+  if (arr) LIB.faceCache.delete(key); else arr = Faces.composeFace(basis, look.sliders);
+  LIB.faceCache.set(key, arr);
+  if (LIB.faceCache.size > 128) LIB.faceCache.delete(LIB.faceCache.keys().next().value);
+  const g2 = new THREE.BufferGeometry();
+  for (const [k, a] of Object.entries(srcGeo.attributes)) if (k !== 'position' && k !== 'normal') g2.setAttribute(k, a);
+  g2.setAttribute('position', new THREE.BufferAttribute(arr.pos, 3)); g2.setAttribute('normal', new THREE.BufferAttribute(arr.nrm, 3));
+  g2.index = srcGeo.index; g2.boundingSphere = srcGeo.boundingSphere ? srcGeo.boundingSphere.clone() : new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 3);
+  if (srcGeo.boundingBox) g2.boundingBox = srcGeo.boundingBox.clone();
+  return g2;
+}
+// Figur-eigene Geometrie freigeben, ohne die geteilten Attribute (und deren GPU-Puffer) der Basis anzutasten
+function disposeFigureGeo(g2) {
+  const l = _lodGeo.get(g2);
+  if (l && l !== g2) { for (const k of Object.keys(l.attributes)) l.deleteAttribute(k); l.dispose(); _lodGeo.delete(g2); }
+  for (const k of Object.keys(g2.attributes)) if (k !== 'position' && k !== 'normal') g2.deleteAttribute(k);
+  g2.index = null; g2.dispose();
+}
+function hairTextures() {
+  const mk = (key, fn, i) => shared(key, () => { const t = canvasTex(fn()[i], false); t.anisotropy = 8; return t; });
+  let sc = null, cc = null; const S = () => (sc = sc || Faces.strandCanvases()), Cc = () => (cc = cc || Faces.curlCanvases());
+  return { strand: mk('tex:hairStrand', S, 0), strandN: mk('tex:hairStrandN', S, 1), curl: mk('tex:hairCurl', Cc, 0), curlN: mk('tex:hairCurlN', Cc, 1) };
 }
 function camoColors(base, rnd) {
   const c = new THREE.Color(base), hsl = {}; c.getHSL(hsl);
@@ -1279,8 +1412,14 @@ export function makeCharacter(opts = {}) {
   const o = { role, quality, armorType: armor.type, gloves: opts.gloves ?? (soldier && armor.type !== 'none'), shoes: opts.shoes || (rnd() < 0.6 ? 'sneaker' : 'leather'), longPants: opts.longPants ?? (base.sex === 'm' && !soldier) };
   const parts = outfitParts(base, o);
   const bmats = baseMaterials(base, quality);
-  const ownMats = [];
+  const ownMats = [], ownGeos = [];
   const own = (m) => { ownMats.push(m); return m; };
+  // F3: Gesicht/Aussehen der Figur – deterministisch aus dem Seed (opts.face = Regler/Aussehen überschreiben, false = Original)
+  const fd = opts.face === false ? null : faceData(base);
+  const look = fd ? Faces.makeLook(seed, base.sex, baseId, { tone: fd.tone, override: opts.face || null, soldier }) : null;
+  const faceGeo = (srcGeo, kind) => { const g2 = figureGeo(base, srcGeo, kind, look); if (g2 !== srcGeo) ownGeos.push(g2); return g2; };
+  const srcM = srcMaterials(base);
+  const hairHex = look ? Faces.HAIR_COLORS[look.hairColor % Faces.HAIR_COLORS.length] : 0x3a2416;
 
   // --- Klon + gemeinsames Skelett
   const clone = SkeletonUtils.clone(base.template);
@@ -1302,10 +1441,32 @@ export function makeCharacter(opts = {}) {
   // --- Materialien & Sichtbarkeit
   const remove = [], clothMeshes = [];
   for (const [name, list] of Object.entries(meshes)) for (const m of list) {
-    if (name === 'skin') { m.geometry = parts.skinGeo; if (bmats.skin) m.material = bmats.skin; }
-    else if (name === 'hair') { if (parts.hideHair) remove.push(m); else { if (parts.hairGeo) m.geometry = parts.hairGeo; if (bmats.hair) m.material = bmats.hair; } }
-    else if (name === 'eyes') { if (bmats.eyes) m.material = bmats.eyes; }
-    else if (bmats[name]) m.material = bmats[name];
+    if (name === 'skin') {
+      m.geometry = look && m === skinMesh ? faceGeo(parts.skinGeo, 'skin') : parts.skinGeo;
+      if (look && srcM.skin) m.material = own(quality === 'high' ? makeSkinMaterial(srcM.skin, look) : makeSkinMaterialLite(srcM.skin, look));
+      else if (bmats.skin) m.material = bmats.skin;
+    } else if (name === 'hair') {
+      const orig = !look || look.hair === 'orig' || !Faces.hairStyleKnown(look.hair);
+      if (parts.hideHair || !orig) remove.push(m);
+      else {
+        if (parts.hairGeo) m.geometry = parts.hairGeo;
+        if (look && srcM.hair) m.material = cached(base, `mat:hairO:${quality}:${look.hairColor}`, () => makeHairMaterial({ map: srcM.hair.map, normalMap: quality === 'high' ? srcM.hair.normalMap : null, color: hairHex, gain: [0.14, 0.62 / fd.hairLum], quality }));
+        else if (bmats.hair) m.material = bmats.hair;
+      }
+    } else if (name === 'eyes') {
+      if (look) { m.geometry = faceGeo(m.geometry, 'eyes'); m.material = cached(base, `mat:eyes:${quality}:${look.iris}`, () => makeEyeMaterial(srcM.eyes, Faces.IRIS_COLORS[look.iris % Faces.IRIS_COLORS.length], quality)); }
+      else if (bmats.eyes) m.material = bmats.eyes;
+    } else if (look && fd.meshKind.has(m.name)) {
+      const kind = fd.meshKind.get(m.name);
+      if (kind === 'brows') {
+        m.geometry = faceGeo(m.geometry, 'brows');
+        m.material = cached(base, `mat:brow:${look.hairColor}:${look.sex}`, () => { const c = new THREE.Color(hairHex).lerp(new THREE.Color(0x2a1c12), 0.35).multiplyScalar(0.9); return makeBrowMaterial(fd.browSrc, c.getHex(), look.browGain); });
+      } else {
+        m.geometry = faceGeo(fd.lashGeo, 'lashes');
+        m.material = cached(base, 'mat:lash:' + look.sex, () => makeBrowMaterial(fd.lashSrc, 0x0d0a09, look.sex === 'f' ? 2.4 : 1.7));
+      }
+      m.castShadow = false;
+    } else if (bmats[name]) m.material = bmats[name];
     else if (name === 'clothes_top' || name === 'clothes_bottom') {
       if (soldier || (o.longPants && name === 'clothes_bottom')) { clothMeshes.push(m); continue; }
       const mm = own(m.material.clone()); mm.color.set(name === 'clothes_top' ? clothes.top : clothes.bottom); m.material = mm;
@@ -1350,6 +1511,23 @@ export function makeCharacter(opts = {}) {
     }
     headBone.add(hg); attached.push(hg);
   }
+  // F3: Frisur (Kappe + Haar-Cards) starr am Kopf; unter dem Helm bleibt nur, was unter dem Rand hervorschaut
+  if (look && headBone && !parts.hideHair && look.hair !== 'orig' && Faces.hairStyleKnown(look.hair)) {
+    const lite = quality === 'low', helm = parts.helmet, variant = (seed >>> 3) % 3;
+    const hgeo = cached(base, `hairP:${look.hair}:${helm ? o.armorType : '-'}:${lite ? 1 : 0}:${look.part}:${variant}`, () => {
+      let under = null, lowY = null;
+      if (helm) { const { rimY, center } = helm; under = (x, y, z) => y > rimY(Math.atan2(x - center.x, z - center.z)) - 0.012; lowY = rimY(Math.PI) - 0.016; }
+      const g2 = Faces.buildHair(fd.F, fd.scalp, look.hair, { lite, seed: 17 + variant, part: look.part, under, lowY });
+      if (g2) { g2.applyMatrix4(an.headRestInv); g2.computeBoundingSphere(); }
+      return g2 || new THREE.BufferGeometry();
+    });
+    if (hgeo.attributes.position) {
+      const HT = hairTextures(), curl = Faces.hairUsesCurlTex(look.hair);
+      const hm = shared(`mat:hairP:${quality}:${look.hairColor}:${curl ? 'c' : 's'}`, () => makeHairMaterial({ map: curl ? HT.curl : HT.strand, normalMap: curl ? HT.curlN : HT.strandN, color: hairHex, card: true, gain: curl ? [0.2, 0.95] : [0.22, 1.0], quality, spec: curl ? 0.2 : 0.3 }));
+      const hmesh = new THREE.Mesh(hgeo, hm); hmesh.name = 'hair:' + look.hair; hmesh.castShadow = quality !== 'low';
+      headBone.add(hmesh); attached.push(hmesh);
+    }
+  }
   // Waffe
   let weaponObj = null, muzzle = null, gun = null;
   const wristR = B('wrist.R'), wristL = B('wrist.L');
@@ -1376,7 +1554,7 @@ export function makeCharacter(opts = {}) {
   const ch = {
     root: group, mixer, actions, base: baseId, role, seed, options: { ...opts, armor, weapon, clothes, quality, base: baseId },
     state: null, prevState: 'idle', speedMps: 0, aimPitch: 0, footIK: quality !== 'low', footLock: true, height: an.height * heightScale, heightScale,
-    weapon: weaponObj, muzzle, bones: { head: headBone, spine01: B('spine01'), wristR, wristL, footL: B('foot.L'), footR: B('foot.R'), hips: B('root') },
+    look, weapon: weaponObj, muzzle, bones: { head: headBone, spine01: B('spine01'), wristR, wristL, footL: B('foot.L'), footR: B('foot.R'), hips: B('root') },
     onStateEnd: null,
   };
   let cur = [], stateTime = 0, oneShot = null, ikW = { R: 0, L: 0 }, ikTarget = { R: 0, L: 0 }, recoil = 0;
@@ -1606,6 +1784,7 @@ export function makeCharacter(opts = {}) {
     if (group.parent) group.parent.remove(group);
     skeleton.dispose(); extraSkeletons.forEach((s) => s.dispose());
     for (const m of ownMats) { m.dispose(); (m.userData.ownTex || []).forEach((t) => t.dispose()); }
+    ownGeos.forEach(disposeFigureGeo); ownGeos.length = 0;
     ownMats.length = 0; attached.length = 0;
   };
   ch.setState(opts.state || 'idle', { fade: 0.0001 });

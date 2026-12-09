@@ -2,11 +2,12 @@
 // T6-F6/F7: eine Quelle für die Automatik „Figuren & Fahrzeuge“ und für Basis/Statur je Soldat.
 import { WEAPONS, ARMORS } from './data.js';
 
-// Basen: Soldaten ohne human_m_02 (wirkt jugendlich), human_f_02 gar nicht (wirkt füllig) – Nutzervorgabe „schön/kräftig“
-// (die Statur PHYSIQUE[sex] hängt in characters.js an der Basis, also gilt dieselbe Wahl überall)
-export const FIG_SOLDIER = { m: ['human_m_01', 'human_m_03'], f: ['human_f_01', 'human_f_03'] };
-export const FIG_CIV = ['human_m_01', 'human_m_02', 'human_m_03', 'human_f_01', 'human_f_03'];
-export const FIG_BASES = ['human_m_01', 'human_m_02', 'human_m_03', 'human_f_01', 'human_f_03'];
+// Basen: alle sechs CC0-Figuren. F3: Gesichter werden je Figur geformt (js/faces.js) – human_m_02 wirkt nicht mehr jugendlich,
+// human_f_02 nicht mehr füllig (Gesichts-Korrektur je Basis + PHYSIQUE_BASE in characters.js) – Nutzervorgabe „schön/kräftig“.
+// Gesicht, Frisur, Haar-/Augenfarbe hängen am Seed der Figur (Soldaten-ID) → im Einsatz und in der Vorschau identisch.
+export const FIG_SOLDIER = { m: ['human_m_01', 'human_m_02', 'human_m_03'], f: ['human_f_01', 'human_f_02', 'human_f_03'] };
+export const FIG_CIV = ['human_m_01', 'human_m_02', 'human_m_03', 'human_f_01', 'human_f_02', 'human_f_03'];
+export const FIG_BASES = ['human_m_01', 'human_m_02', 'human_m_03', 'human_f_01', 'human_f_02', 'human_f_03'];
 export const hashStr = (str) => { let h = 2166136261; for (const ch of String(str)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };
 
 // Einstellung „Figuren“: engine.settings.figures 'real' | 'simple'; Standard: PC real, schwache Geräte simple

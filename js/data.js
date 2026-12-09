@@ -87,13 +87,18 @@ export const ARMORS = {
   power: { name: 'Exo-Rüstung', armor: 45, hp: 15, color: 0xb8c0cc, cost: 120000, req: 'powerarmor' },
 };
 
+// ai (F2): Persönlichkeit der Gegner-KI je Art (js/alienai.js) – keine Kampfwerte. aggr Angriffslust 0–1, range bevorzugte
+// Kampfentfernung, cover Deckungsdrang, flank Flankenneigung, retreat Rückzug unter diesem LP-Anteil, reserve ZE-Reserve fürs
+// Reaktionsfeuer, pack Gruppenzusammenhalt, grenade Wurfneigung, civ Interesse an Zivilisten, spot Späherrolle, stalk Anschleichen,
+// leash Radius, in dem Wachen ihre Stellung halten. Vael: vorsichtiger Plänkler · Soldat: Flankierer · Krull: Sturmtruppe ·
+// Drohne: Späher/Störer auf Distanz · Bestie: Rudeljäger im Nahkampf · Kommandant: hält den Kern.
 export const ALIENS = {
-  vael: { name: 'Vael', hp: 30, armor: 4, tu: 54, acc: 46, react: 55, sight: 20, weapon: 'a_pistol', corpse: 'Vael-Leichnam', score: 10, model: 'vael', captive: 'Gefangener Vael' },
-  vael_s: { name: 'Vael-Soldat', hp: 40, armor: 8, tu: 56, acc: 48, react: 60, sight: 20, weapon: 'a_rifle', corpse: 'Vael-Leichnam', score: 15, model: 'vael', captive: 'Gefangener Vael' },
-  krull: { name: 'Krull', hp: 80, armor: 20, tu: 52, acc: 56, react: 50, sight: 20, weapon: 'a_rifle', corpse: 'Krull-Leichnam', score: 25, model: 'krull', captive: 'Gefangener Krull' },
-  drone: { name: 'Wächterdrohne', hp: 55, armor: 28, tu: 60, acc: 56, react: 70, sight: 22, weapon: 'a_beam', corpse: 'Drohnen-Wrack', score: 25, model: 'drone', flying: true, resist: { stun: 0, fire: 0.5 }, captive: null },
-  beast: { name: 'Klauenbestie', hp: 90, armor: 12, tu: 78, acc: 75, react: 40, sight: 18, weapon: 'a_claw', corpse: 'Bestien-Kadaver', score: 20, model: 'beast', resist: { fire: 1.25 }, captive: 'Gefangene Klauenbestie' },
-  hive: { name: 'Hive-Kommandant', hp: 300, armor: 34, tu: 60, acc: 62, react: 70, sight: 24, weapon: 'a_heavy', corpse: 'Hive-Gewebe', score: 200, model: 'hive', boss: true, resist: { stun: 0.5 }, captive: null },
+  vael: { name: 'Vael', hp: 30, armor: 4, tu: 54, acc: 46, react: 55, sight: 20, weapon: 'a_pistol', corpse: 'Vael-Leichnam', score: 10, model: 'vael', captive: 'Gefangener Vael', ai: { aggr: 0.4, range: 11, cover: 1.3, flank: 0.8, retreat: 0.5, reserve: 0.7, pack: 1.2, civ: 0.6 } },
+  vael_s: { name: 'Vael-Soldat', hp: 40, armor: 8, tu: 56, acc: 48, react: 60, sight: 20, weapon: 'a_rifle', corpse: 'Vael-Leichnam', score: 15, model: 'vael', captive: 'Gefangener Vael', ai: { aggr: 0.6, range: 10, cover: 1, flank: 1.3, retreat: 0.35, reserve: 0.5, pack: 1, grenade: 0.7, civ: 0.4 } },
+  krull: { name: 'Krull', hp: 80, armor: 20, tu: 52, acc: 56, react: 50, sight: 20, weapon: 'a_rifle', corpse: 'Krull-Leichnam', score: 25, model: 'krull', captive: 'Gefangener Krull', ai: { aggr: 0.85, range: 7, cover: 0.6, flank: 0.7, retreat: 0.15, reserve: 0.3, pack: 0.8, grenade: 0.9, civ: 0.3 } },
+  drone: { name: 'Wächterdrohne', hp: 55, armor: 28, tu: 60, acc: 56, react: 70, sight: 22, weapon: 'a_beam', corpse: 'Drohnen-Wrack', score: 25, model: 'drone', flying: true, resist: { stun: 0, fire: 0.5 }, captive: null, ai: { aggr: 0.6, range: 14, cover: 0, flank: 1.6, retreat: 0, reserve: 0.6, pack: 0.3, civ: 0.2, spot: 1 } },
+  beast: { name: 'Klauenbestie', hp: 90, armor: 12, tu: 78, acc: 75, react: 40, sight: 18, weapon: 'a_claw', corpse: 'Bestien-Kadaver', score: 20, model: 'beast', resist: { fire: 1.25 }, captive: 'Gefangene Klauenbestie', ai: { aggr: 1, range: 1, cover: 0.2, flank: 0.5, retreat: 0, reserve: 0, pack: 0.5, civ: 1, stalk: 1 } },
+  hive: { name: 'Hive-Kommandant', hp: 300, armor: 34, tu: 60, acc: 62, react: 70, sight: 24, weapon: 'a_heavy', corpse: 'Hive-Gewebe', score: 200, model: 'hive', boss: true, resist: { stun: 0.5 }, captive: null, ai: { aggr: 0.7, range: 12, cover: 0.5, flank: 0, retreat: 0, reserve: 0.6, pack: 0, civ: 0, leash: 3 } },
 };
 
 export const UFOS = {

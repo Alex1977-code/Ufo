@@ -10,6 +10,7 @@ Lizenztext CC0: https://creativecommons.org/publicdomain/zero/1.0/deed.de
 - **Fertige Figuren (Joe, Kenji, Kwame, Mia, Lucia, Amara):** Open Yoga Poses – https://github.com/syntithenai/open-yoga-poses (Ordner `characters/hd`, laut ATTRIBUTION.md CC0)
 - **Animationen:** Quaternius – *Universal Animation Library* (Standard/Free, CC0) – https://quaternius.com/packs/universalanimationlibrary.html, glTF-Fassung: https://github.com/J-Ponzo/gltf-universal-animation-library
 - Retargeting der Animationen auf das MakeHuman-Skelett, Vereinfachung und Einfärbbarkeit der Kleidung: AEGIS-Projekt
+- **Gesichtsformung, Haut-Make-up, Augen, Brauen/Wimpern-Material und Frisuren (F3):** vollständig prozedural im AEGIS-Projekt erzeugt (`js/faces.js`): eigene Blendshapes aus Landmarken der CC0-Basen, Haar-Kappen/-Cards und Canvas-Texturen zur Laufzeit. Es wurden **keine** zusätzlichen Fremddaten eingebunden (insbesondere keine MakeHuman/MPFB2-Targets, keine fremden Haar- oder Gesichtstexturen) – die Lizenzlage bleibt unverändert CC0 (Basen) bzw. Projektlizenz (Code). Keine Nachbildung realer Personen.
 
 ## Aliens
 
