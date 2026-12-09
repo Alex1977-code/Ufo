@@ -1553,8 +1553,10 @@ export class Tactical {
     }
     return { dist, prev };
   }
-  // Für die Wegplanung des Spielers zählen nur Einheiten, die er sehen kann
+  // Für die Wegplanung zählen nur Einheiten, von denen die Partei weiß: der Spieler sieht sie, die Aliens kennen sie aus dem
+  // KI-Gedächtnis (eigene Aliens immer). Sonst verriete die Wegsuche ungesehene Einheiten; moveUnit hält vor ihnen an.
   knownBlocker(u, o) {
+    if (u.team === 'alien') return o.team === 'alien' || !!this.ai?.knows(o);
     if (u.team !== 'player') return true;
     if (o.team === 'player') return true;
     if (o.team === 'alien') return this.isVisibleAlien(o);
@@ -1698,7 +1700,7 @@ export class Tactical {
       const diag = step.x !== u.x && step.y !== u.y;
       const cost = diag ? 6 : 4;
       if (!this.hasTu(u, cost)) break;
-      if (this.unitAt(step.x, step.y)) { if (u.team === 'player') toast('Weg blockiert – unbekannter Kontakt!', 'warn', 1800); this.updateVisibility(); break; }
+      if (this.unitAt(step.x, step.y)) { if (u.team === 'player') toast('Weg blockiert – unbekannter Kontakt!', 'warn', 1800); else if (u.team === 'alien') this.aiNote('bump', this.unitAt(step.x, step.y)); this.updateVisibility(); break; }
       this.spendTu(u, cost);
       this.occ[u.y * this.W + u.x] = -1;
       const from = this.cellPos(u.x, u.y), to = this.cellPos(step.x, step.y);

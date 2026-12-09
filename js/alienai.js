@@ -5,6 +5,8 @@
 //   ai.observe(soldier)   Hook: Soldat hat sich bewegt/gehandelt → gesehen? (Gedächtnis)
 //   ai.hear(soldier)      Hook: Soldat hat geschossen → Schussgeräusch (ungefähre Position)
 //   ai.noise(x, y)        Hook: Explosion → Geräuschquelle zum Nachsehen
+//   ai.bump(unit)         Hook: Alien ist beim Gehen auf eine unbekannte Einheit gestoßen → jetzt bekannt
+//   ai.knows(unit)        Wegsuche (Tactical.knownBlocker): nur bekannte Einheiten sind für Aliens Hindernisse
 //   ai.beginTurn()        Beginn der Alien-Runde: Wahrnehmung, Gruppen, Fokus, Flankenpeilungen
 //   ai.order(aliens)      Reihenfolge der Aktivierung
 //   ai.next(alien)        liefert GENAU EINE Aktion oder null (fertig):
@@ -13,7 +15,9 @@
 //
 // Fairness: Die KI plant nur mit dem gemeinsamen Gedächtnis der Aliens (this.mem): Soldaten, die ein Alien sieht oder
 // gesehen hat (letzte bekannte Position, altert), Schussgeräusche (ungenau) und die Landezone (Landung war zu hören).
-// Positionen ungesehener Soldaten werden nie gelesen. Einzige Ausnahme: opts.omniscient (nur Simulator-Vergleich „alte KI“).
+// Positionen ungesehener Soldaten werden nie gelesen – auch nicht über die Wegsuche (Belegung zählt nur für bekannte Einheiten),
+// und verdeckte Werte (Rest-ZE, Waffe nie gesehener Soldaten) werden geschätzt. Einzige Ausnahme: opts.omniscient (nur
+// Simulator-Vergleich „alte KI“).
 //
 // Stufen (engine.settings.aiLevel): 0 Klassisch (bisheriges Verhalten, aber faires Wissen) · 1 Taktisch (Standard) ·
 // 2 Erfahren · 3 Elite. Die Kampfwerte der Aliens ändern sich nie – nur Planung, Fehlerquote und Koordination.
@@ -96,8 +100,8 @@ export class AlienAI {
       if (!s.alive || s.evac) { M.delete(s.id); continue; }
       const e = M.get(s.id);
       if (this._seenByAny(s.x, s.y, list)) {
-        if (e) { e.x = s.x; e.y = s.y; e.turn = w.turn; e.now = true; e.heard = false; e.gone = false; }
-        else M.set(s.id, { u: s, x: s.x, y: s.y, turn: w.turn, now: true, heard: false, gone: false, civ });
+        if (e) { e.x = s.x; e.y = s.y; e.turn = w.turn; e.now = true; e.heard = false; e.gone = false; e.wpn = s.weapon; }
+        else M.set(s.id, { u: s, x: s.x, y: s.y, turn: w.turn, now: true, heard: false, gone: false, civ, wpn: s.weapon });
       } else if (e) {
         if (!partial) e.now = false;
         // die gemerkte Stelle ist einsehbar und leer → Kontakt verloren
@@ -112,10 +116,29 @@ export class AlienAI {
     const M = civ ? this.civMem : this.mem, e = M.get(s.id);
     if (!s.alive || s.evac) { M.delete(s.id); return; }
     if (this._seenByAny(s.x, s.y, this._aliens())) {
-      if (e) { e.x = s.x; e.y = s.y; e.turn = this.w.turn; e.now = true; e.heard = false; e.gone = false; }
-      else M.set(s.id, { u: s, x: s.x, y: s.y, turn: this.w.turn, now: true, heard: false, gone: false, civ });
+      // gesehen, wie er geht oder schießt → hat in dieser Runde ZE verbraucht (sichtbares Signal statt der echten Rest-ZE)
+      if (e) { e.x = s.x; e.y = s.y; e.turn = this.w.turn; e.now = true; e.heard = false; e.gone = false; e.wpn = s.weapon; e.acted = this.w.turn; }
+      else M.set(s.id, { u: s, x: s.x, y: s.y, turn: this.w.turn, now: true, heard: false, gone: false, civ, wpn: s.weapon, acted: this.w.turn });
     } else if (e) e.now = false;
   }
+  // Alien ist beim Gehen gegen eine Einheit gelaufen, von der es nichts wusste: Ort ist jetzt bekannt (nicht ihre Waffe)
+  bump(s) {
+    if (!s || s.team === 'alien' || !s.alive) return;
+    const civ = s.team !== 'player';
+    if (civ && !this.terror) return;
+    const M = civ ? this.civMem : this.mem, e = M.get(s.id);
+    if (e) { e.x = s.x; e.y = s.y; e.turn = this.w.turn; e.now = true; e.heard = false; e.gone = false; }
+    else M.set(s.id, { u: s, x: s.x, y: s.y, turn: this.w.turn, now: true, heard: false, gone: false, civ });
+  }
+  // Weiß die KI, dass dort diese Einheit steht? Eigene Aliens immer, sonst nur aktuell bekannte Einträge an genau dieser Stelle.
+  knows(o) {
+    if (!o) return false;
+    if (o.team === 'alien' || this.omniscient) return true;
+    const e = (o.team === 'player' ? this.mem : this.civMem).get(o.id);
+    return !!(e && e.now && e.x === o.x && e.y === o.y);
+  }
+  // Feld als Ziel frei? Belegung durch unbekannte Einheiten wird nicht gelesen (moveUnit hält dann davor an → bump)
+  _free(i) { const o = this.w.occ[i]; return o < 0 || !this.knows(this.w.units[o]); }
   hear(s, radius = 18) {
     if (!s || s.team !== 'player' || !s.alive) return;
     const w = this.w, al = this._aliens();
@@ -236,7 +259,7 @@ export class AlienAI {
       if (w.fireCells[a.y * w.W + a.x]) {
         const { dist, prev } = w.dijkstra(a, Math.max(0, a.tu - w.modeCost(a, 'snap')));
         let best = -1, bd = Infinity;
-        for (let i = 0; i < w.N; i++) if (dist[i] > 0 && dist[i] < bd && !w.fireCells[i] && w.occ[i] < 0) { bd = dist[i]; best = i; }
+        for (let i = 0; i < w.N; i++) if (dist[i] > 0 && dist[i] < bd && !w.fireCells[i] && this._free(i)) { bd = dist[i]; best = i; }
         if (best >= 0) return { type: 'move', path: w.buildPath(prev, best % w.W, (best / w.W) | 0) };
       }
     }
@@ -268,7 +291,7 @@ export class AlienAI {
     if (!a.flying && w.coverBetween(e, { x, y, flying: false })) p *= 0.7;
     if (w.inSmoke(x, y)) p *= 0.6;
     if (p < 0.08) p = 0.08;
-    const raw = WEAPONS[e.u.weapon]?.dmg || 30, dmg = Math.max(raw * 0.15, raw - a.armor);
+    const raw = this._wpnDmg(e), dmg = Math.max(raw * 0.15, raw - a.armor);
     return e.wt * Math.min(1.5, (e.now ? 2 : 1.4) * p * dmg / Math.max(1, a.hp));
   }
   // Gefahr durch Reaktionsfeuer auf einem Wegfeld (Soldaten mit Rest-ZE, die das Feld sehen)
@@ -280,13 +303,15 @@ export class AlienAI {
     const x = i % this.w.W, y = (i / this.w.W) | 0, lit = this.w.map.night ? this._lit(x, y) : true;
     for (const e of B) {
       if (!this._seesCell(e, x, y, lit)) continue;
-      const tuF = e.now ? e.u.tu / Math.max(1, e.u.maxTu) : 0.5;
-      if (e.now && tuF < 0.25) continue; // zu wenig ZE für einen Schnellschuss
-      const raw = WEAPONS[e.u.weapon]?.dmg || 30, dmg = Math.max(raw * 0.15, raw - a.armor);
+      // Rest-ZE des Soldaten sind nicht sichtbar: Schätzwert, kleiner wenn er in dieser Runde beim Gehen/Schießen gesehen wurde
+      const tuF = e.now && e.acted === this.w.turn ? 0.3 : 0.5;
+      const raw = this._wpnDmg(e), dmg = Math.max(raw * 0.15, raw - a.armor);
       v += e.wt * 0.3 * 0.5 * tuF * 0.55 * Math.min(1, dmg / Math.max(1, a.hp));
     }
     return (this._watch[i] = v);
   }
+  // Schaden der Waffe, wie die Aliens sie kennen: zuletzt gesehene Waffe, sonst (nur gehört) Durchschnitt
+  _wpnDmg(e) { return (e.wpn && WEAPONS[e.wpn]?.dmg) || 30; }
   // Schussmöglichkeiten von (x,y): [{ e, mode, cost, h, per, k, ghost }]
   _shots(a, x, y, T, real) {
     const w = this.w, wp = w.weaponOf(a), P = this._pers(a), out = [];
@@ -383,7 +408,7 @@ export class AlienAI {
       if (b) return this._fire(a, st, b);
       const tgt = st.scoot; st.scoot = null;
       const { dist, prev } = w.dijkstra(a, a.tu);
-      if (dist[tgt] > 0 && dist[tgt] <= a.tu && w.occ[tgt] < 0) { st.moves++; return { type: 'move', path: w.buildPath(prev, tgt % W, (tgt / W) | 0) }; }
+      if (dist[tgt] > 0 && dist[tgt] <= a.tu && this._free(tgt)) { st.moves++; return { type: 'move', path: w.buildPath(prev, tgt % W, (tgt / W) | 0) }; }
     }
 
     if (st.peek != null) {
@@ -391,7 +416,7 @@ export class AlienAI {
       if (b) return this._fire(a, st, b);
       const tgt = st.peek; st.peek = null;
       const { dist, prev } = w.dijkstra(a, a.tu);
-      if (dist[tgt] > 0 && dist[tgt] <= a.tu && w.occ[tgt] < 0) { st.moves++; return { type: 'move', path: w.buildPath(prev, tgt % W, (tgt / W) | 0) }; }
+      if (dist[tgt] > 0 && dist[tgt] <= a.tu && this._free(tgt)) { st.moves++; return { type: 'move', path: w.buildPath(prev, tgt % W, (tgt / W) | 0) }; }
     }
 
     // Bewertung der erreichbaren Felder
@@ -468,7 +493,7 @@ export class AlienAI {
     if (!st.moves && a.tu >= 4 + (a.kneel ? 8 : 0)) {
       const { dist, prev } = w.dijkstra(a, a.tu);
       const cand = [];
-      for (let i = 0; i < w.N; i++) if (dist[i] > 0 && dist[i] <= a.tu && w.occ[i] < 0 && !w.fireCells[i]) cand.push(i);
+      for (let i = 0; i < w.N; i++) if (dist[i] > 0 && dist[i] <= a.tu && this._free(i) && !w.fireCells[i]) cand.push(i);
       let list = cand;
       if (cand.length > L.cand) {
         // Rechenbudget: Felder an Deckung/Wänden immer, den Rest gleichmäßig ausdünnen
@@ -579,7 +604,7 @@ export class AlienAI {
     if (this.rng() < 0.5) return null;
     const { dist, prev } = w.dijkstra(a, Math.min(budget, 28));
     const opts = [];
-    for (let i = 0; i < w.N; i++) if (dist[i] < Infinity && dist[i] > 6 && w.occ[i] < 0 && !w.fireCells[i]) opts.push(i);
+    for (let i = 0; i < w.N; i++) if (dist[i] < Infinity && dist[i] > 6 && this._free(i) && !w.fireCells[i]) opts.push(i);
     if (!opts.length) return null;
     const i = opts[Math.floor(this.rng() * opts.length)];
     return { type: 'move', path: w.buildPath(prev, i % w.W, (i / w.W) | 0) };
@@ -600,7 +625,7 @@ export class AlienAI {
     let acc = 0, px = a.x, py = a.y; const cut = [];
     for (const s of path) { const c = s.x !== px && s.y !== py ? 6 : 4; if (acc + c > budget) break; acc += c; cut.push(s); px = s.x; py = s.y; }
     if (preferCover) for (let k = cut.length - 1, n = 0; k > 0 && n < 3; k--, n++) if (this._nearCover(cut[k].x, cut[k].y)) { cut.length = k + 1; break; }
-    while (cut.length && w.occ[cut[cut.length - 1].y * w.W + cut[cut.length - 1].x] >= 0) cut.pop();
+    while (cut.length && !this._free(cut[cut.length - 1].y * w.W + cut[cut.length - 1].x)) cut.pop();
     return cut.length ? cut : null;
   }
 
@@ -631,7 +656,7 @@ export class AlienAI {
     for (const e of T) for (const [dx, dy] of DIRS) {
       const x = e.x + dx, y = e.y + dy; if (!w.inb(x, y)) continue;
       const i = y * W + x, d = i === a.y * W + a.x ? 0 : dist[i];
-      if (!(d <= a.tu - cost) || (d > 0 && w.occ[i] >= 0) || w.fireCells[i]) continue;
+      if (!(d <= a.tu - cost) || (d > 0 && !this._free(i)) || w.fireCells[i]) continue;
       const n = Math.min(left, Math.floor((a.tu - d) / cost));
       let watchers = 0;
       for (const b of B) if (b !== e && this._seesCell(b, x, y, true)) watchers++;
@@ -655,7 +680,7 @@ export class AlienAI {
     let bi = -1; bs = -Infinity;
     const cur = pd[a.y * W + a.x];
     for (let i = 0; i < w.N; i++) {
-      if (!(dist[i] > 0 && dist[i] <= a.tu) || w.occ[i] >= 0 || w.fireCells[i]) continue;
+      if (!(dist[i] > 0 && dist[i] <= a.tu) || !this._free(i) || w.fireCells[i]) continue;
       if (guard && Math.hypot((i % W) - an.x, ((i / W) | 0) - an.y) > P.leash) continue;
       const rem = pd[i] === Infinity ? 400 : pd[i];
       if (rem >= cur) continue;

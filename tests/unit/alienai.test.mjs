@@ -69,6 +69,90 @@ test('kennt keine versteckten Soldaten: Entscheidungen hängen nicht von ungeseh
   for (const level of [0, 1, 2, 3]) assert.strictEqual(run(level, 2, 12), run(level, 18, 13), `Stufe ${level}: gleiche Züge, egal wo der versteckte Soldat steht`);
 });
 
+test('Wegsuche verrät keine versteckten Soldaten: Soldat ungesehen im einzigen Durchgang oder anderswo → gleiche Züge', () => {
+  // F5-Befund 2: knownBlocker() zählte für Aliens jede Einheit als Hindernis. Steht ein ungesehener Soldat im einzigen
+  // Durchgang nach Süden (Schacht x=20, Zeilen 6–8), war die Landezone „unerreichbar“ und das Alien blieb stehen.
+  const run = (level, sx, sy) => {
+    const rows = open(15);
+    for (const y of [6, 7, 8]) for (let x = 0; x < 20; x++) put(rows, x, y, '#');
+    const w = world(rows, { level });
+    w.turn = 6;
+    const s = soldier(w, sx, sy);
+    const a = w.addAlien('vael_s', 3, 2);
+    assert.ok(!w.canSee(a, s.x, s.y));
+    setSeed(99);
+    const log = alienRound(w);
+    assert.strictEqual(w.ai.mem.size, 0, `Stufe ${level}: Soldat bleibt unbekannt`);
+    return JSON.stringify(log.map((e) => [e.a.id, e.type, e.path ? e.path[e.path.length - 1] : 0]));
+  };
+  for (const level of [0, 1, 2, 3]) {
+    const inShaft = run(level, 20, 8), elsewhere = run(level, 2, 13);
+    assert.strictEqual(inShaft, elsewhere, `Stufe ${level}: gleiche Züge, egal ob der versteckte Soldat den Durchgang versperrt`);
+    if (level >= 1) assert.match(inShaft, /move/, `Stufe ${level}: Alien bricht Richtung Landezone auf`);
+  }
+});
+
+test('läuft gegen einen unbekannten Soldaten: hält davor an, kennt ihn danach, kein Doppelbelegen, Runde endet', () => {
+  const setup = (level) => {
+    const rows = open(9, 21).map((r, y) => (y === 4 ? r : '#'.repeat(21))); // Gang in Zeile 4, ein Feld breit
+    const w = world(rows, { level });
+    w.turn = 6;
+    w.map.lz = [{ x: 20, y: 4 }];
+    const s = soldier(w, 6, 4, { tu: 0 });
+    const a = w.addAlien('vael_s', 2, 4);
+    w.smokeCells[4 * w.W + 5] = 1; // Rauch direkt vor dem Soldaten: unsichtbar bis zum Zusammenstoß
+    w.damage = () => {};
+    w.ai.sense();
+    assert.ok(!w.canSee(a, s.x, s.y) && !w.ai.knows(s));
+    return { w, s, a };
+  };
+  for (const level of [0, 1, 2, 3]) {
+    let { w, s, a } = setup(level);
+    // die Wegsuche der Aliens plant durch den unbekannten Soldaten hindurch …
+    const { dist, prev } = w.dijkstra(a, Infinity);
+    assert.ok(dist[4 * w.W + 9] < Infinity, `Stufe ${level}: Weg hinter den Soldaten gilt als frei`);
+    // … moveUnit hält vor ihm an, und der Zusammenstoß macht ihn bekannt
+    w.moveUnit(a, w.buildPath(prev, 9, 4));
+    assert.deepStrictEqual([a.x, a.y], [5, 4], `Stufe ${level}: Alien steht vor dem Soldaten`);
+    assert.ok(w.ai.knows(s), `Stufe ${level}: Soldat ist nach dem Zusammenstoß bekannt`);
+    assert.strictEqual(w.dijkstra(a, Infinity).dist[4 * w.W + 9], Infinity, `Stufe ${level}: jetzt ein Hindernis`);
+    // eine ganze Alienrunde: Zusammenstoß unterwegs, danach endet die Aktivierung nach wenigen Aktionen, niemand teilt ein Feld
+    ({ w, s, a } = setup(level));
+    const log = alienRound(w);
+    assert.ok(w.ai.mem.has(s.id) && log.length <= 14, `Stufe ${level}: ${log.length} Aktionen, Soldat bekannt`);
+    assert.deepStrictEqual([a.x, a.y], [5, 4]);
+    const cells = w.units.filter((u) => u.alive).map((u) => u.y * w.W + u.x);
+    assert.strictEqual(new Set(cells).size, cells.length, `Stufe ${level}: keine zwei Einheiten auf einem Feld`);
+    for (const u of w.units) if (u.alive) assert.strictEqual(w.occ[u.y * w.W + u.x], u.id);
+  }
+});
+
+test('verdeckte Werte: Rest-ZE gesehener Soldaten und Waffe nur gehörter Soldaten gehen nicht in die Gefahr ein', () => {
+  // F5-Befund 4: Reaktionsfeuer-Gefahr las die exakten Rest-ZE, die Bedrohung die echte Waffe auch bei „nur gehört“.
+  const danger = (mod, heard, tuLeft = 1) => {
+    const w = world(open(15), { level: 2 });
+    w.turn = 3;
+    const s = soldier(w, 16, 7, mod);
+    s.tu = Math.round(s.maxTu * tuLeft);
+    const a = w.addAlien('vael_s', 4, 7);
+    if (heard) w.ai.mem.set(s.id, { u: s, x: 15, y: 8, turn: w.turn, now: false, heard: true, gone: false, civ: false });
+    else w.ai.sense();
+    const B = w.ai._beliefs();
+    assert.strictEqual(B.length, 1);
+    w.ai._see = new Map(); w.ai._watch = null;
+    const i = 7 * w.W + 8;
+    return [w.ai._threat(a, B[0], 8, 7, true), w.ai._watchAt(a, B, i)];
+  };
+  const fresh = danger({}, false, 1), spent = danger({}, false, 0.2);
+  assert.ok(fresh[1] > 0, 'Reaktionsfeuer-Gefahr wird geschätzt');
+  assert.deepStrictEqual(spent, fresh, 'gleiche Gefahr, egal wie viele ZE der gesehene Soldat noch hat');
+  const weak = danger({ weapon: 'pistol' }, true), strong = danger({ weapon: 'hplasma' }, true);
+  assert.ok(weak[0] > 0);
+  assert.deepStrictEqual(strong, weak, 'gleiche Gefahr, egal welche Waffe der nur gehörte Soldat trägt');
+  // gesehene Waffe darf zählen (sie ist sichtbar)
+  assert.ok(danger({ weapon: 'hplasma' }, false)[0] > danger({ weapon: 'pistol' }, false)[0]);
+});
+
 test('klassische KI ohne Allwissen jagt nur zur Landezone, die alte (nur Simulator) direkt zum Soldaten', () => {
   const mk = (omniscient) => {
     const rows = open(30, 30);

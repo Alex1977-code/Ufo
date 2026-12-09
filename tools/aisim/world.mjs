@@ -20,7 +20,7 @@ const SRC_PATH = fileURLToPath(new URL('../../js/tactical.js', import.meta.url))
 // Regel-Methoden, die unverändert aus tactical.js übernommen werden
 const METHODS = [
   'addAlien', 'addUnit', 'cellPos', 'inb', 'wallAt', 'blocksMove', 'blocksSight', 'inSmoke', 'litByFlare', 'unitAt', 'koAt', 'unitsInCell', 'mineAt', 'burning',
-  'weaponOf', 'needsReload', 'dist', 'los', 'canSee', 'dijkstra', 'buildPath', 'modeCost', 'itemCost', 'reloadCost', 'beltEntry', 'beltSlots', 'hasTu', 'spendTu',
+  'weaponOf', 'needsReload', 'dist', 'los', 'canSee', 'dijkstra', 'knownBlocker', 'buildPath', 'modeCost', 'itemCost', 'reloadCost', 'beltEntry', 'beltSlots', 'hasTu', 'spendTu',
   'coverBetween', 'hitChance', 'moveUnit', 'reactionFire', 'fire', 'shoot', 'rollDamage', 'hurt', 'damage', 'knockOut', 'hurtKo', 'wake', 'kill',
   'damageWall', 'flushBlasts', 'throwGrenade', 'useBelt', 'consumeBelt', 'rebuildSmoke', 'decayEffects', 'explode', 'fullWall', 'flammable', 'igniteArea', 'setFire', 'burnTick',
   'autoAmmoSlot', 'reload', 'firstMode', 'stunrodChance', 'alienBrain', 'aiNote', 'alienTurn', 'alienAct', 'civilianTurn', 'checkEnd',
@@ -127,12 +127,6 @@ export class SimWorld extends Rules {
     return v;
   }
   isVisibleAlien(u) { return !!(u.revealed || this.visAt(u.y * this.W + u.x)); }
-  knownBlocker(u, o) {
-    if (u.team !== 'player') return true;
-    if (o.team === 'player') return true;
-    if (o.team === 'alien') return this.isVisibleAlien(o);
-    return !!this.visAt(o.y * this.W + o.x);
-  }
   updateVisibility(initial = false) {
     const before = new Set();
     for (const u of this.units) if (u.team === 'alien' && u.alive && this.isVisibleAlien(u)) before.add(u.id);
